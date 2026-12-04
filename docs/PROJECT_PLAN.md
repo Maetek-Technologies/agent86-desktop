@@ -2,9 +2,9 @@
 
 A native desktop app for agent86: a **Tauri 2** shell whose **React** front end is derived from
 [agent86-web](../../agent86-web) (`packages/web`), and whose **Rust** back end embeds the agent
-in-process through [`agent86-core`](https://crates.io/crates/agent86-core) (`agent86_core::sdk`, v1.2.3).
+in-process through [`agent86-core`](https://crates.io/crates/agent86-core) (`agent86_core::sdk`, v1.4.0).
 
-Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.2.2 (agent86-core 1.2.3, §7a). Next: the reordered queue in §7a.
+Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.2.2 (agent86-core 1.2.3, §7a). The version is now 1.3.0 (agent86-core and agent86-ui 1.4.0, §7a), ready to tag; after it, the reordered queue in §7a.
 
 ---
 
@@ -229,7 +229,7 @@ agent86-desktop/
 │   ├── settings/          # new: providers, keys, limits, MCP, first-run
 │   └── ...                # markdown/, highlight/, tools/, thread/, shell/, secrets/, memory/, trust/
 ├── src-tauri/
-│   ├── Cargo.toml         # tauri 2, agent86-core = "=1.2.3", tokio, serde, ts-rs, keyring
+│   ├── Cargo.toml         # tauri 2, agent86-core = "=1.4.0", tokio, serde, ts-rs, keyring
 │   ├── tauri.conf.json, capabilities/
 │   └── src/               # see 3.1
 └── .github/workflows/     # ci.yml (lint, test, build); release.yml (tauri-action matrix)
@@ -424,7 +424,15 @@ agent changes: context sized to the window, compaction that keeps the task, the 
 system prompt, and the stall nudge, all on by default (§7, "agent86-core 1.2.3").
 `docs/releases/v1.2.2.md`.
 
-**After 1.2.2, in this order.** Collected from the notes above (not-yet-done and not-verified
+**1.3.0: agent86-core and agent86-ui 1.4.0.** Built; the version is set to 1.3.0, ready to tag.
+Only the agent changes: the time and recall note rides on the turn's message and the aging line
+moves in steps, so a local server's prompt cache holds (65 s a step against 2 when it did not);
+a nudge when Ollama's runner is stuck; and unfinished turns can be continued
+(`Agent::continue_turn`, checkpointing tier 2), which the app does not offer yet. agent86-ui
+1.4.0 is a version bump with no source changes. Not exposed yet: the Ollama section's `think`
+(on/off or a level), sent as none, leaving thinking to the model. `docs/releases/v1.3.0.md`.
+
+**After 1.3.0, in this order.** Collected from the notes above (not-yet-done and not-verified
 items) and §8; each is a release of its own unless small enough to ride along.
 
 | Order | Item | Why here |
@@ -456,7 +464,7 @@ items) and §8; each is a release of its own unless small enough to ride along.
 
 | Risk | Mitigation |
 | --- | --- |
-| Memory facts and pins, and the CLI-compatible embedder (required by D2), need `Memory::store()` and `build_embedder`, which have no semver promise | Pin `agent86-core = "=1.2.3"`; isolate in `unstable.rs`; ask upstream to promote these into `sdk` (same author) |
+| Memory facts and pins, and the CLI-compatible embedder (required by D2), need `Memory::store()` and `build_embedder`, which have no semver promise | Pin `agent86-core = "=1.4.0"`; isolate in `unstable.rs`; ask upstream to promote these into `sdk` (same author) |
 | `local-embeddings` (candle, tokenizers, enabled per D2) roughly doubles dependencies and binary size, and lengthens three-OS CI builds | Cache cargo builds in CI; measure installer size in M0 |
 | Blocking callbacks on the turn thread could deadlock on cancel or close | Cancel and close always resolve pending questions; test it |
 | The UI is coupled to ACP-shaped state (`ToolKind`, `locations`, ACP diff content) | Keep the state shape; derive kind and locations from tool name and args in Rust; use `ApprovalPreview.change` for diffs |
