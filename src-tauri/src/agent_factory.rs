@@ -216,6 +216,9 @@ fn provider(
                     connect_timeout,
                     read_timeout,
                     max_retries: section.max_retries,
+                    // agent86-core 1.4.0 added `think` (Ollama's reasoning control); the
+                    // desktop settings do not expose it yet, so it is left to the model.
+                    think: None,
                 },
             )
             .map_err(error)?,
