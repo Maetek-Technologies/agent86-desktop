@@ -4,7 +4,7 @@ A native desktop app for agent86: a **Tauri 2** shell whose **React** front end 
 [agent86-web](../../agent86-web) (`packages/web`), and whose **Rust** back end embeds the agent
 in-process through [`agent86-core`](https://crates.io/crates/agent86-core) (`agent86_core::sdk`, v1.4.1).
 
-Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.3.0 (agent86-core and agent86-ui 1.4.0, §7a); after it, the reordered queue in §7a.
+Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.3.0 (agent86-core and agent86-ui 1.4.0, §7a). The version is now 1.4.0 (the context sizing setting, agent86-core and agent86-ui 1.4.1, §7a), ready to tag; after it, the reordered queue in §7a.
 
 ---
 
@@ -432,6 +432,12 @@ a nudge when Ollama's runner is stuck; and unfinished turns can be continued
 1.4.0 is a version bump with no source changes. Not exposed yet: the Ollama section's `think`
 (on/off or a level), sent as none, leaving thinking to the model. `docs/releases/v1.3.0.md`.
 
+**1.4.0: a context sizing setting; agent86-core and agent86-ui 1.4.1.** Built; the version is set
+to 1.4.0, ready to tag. A **Size context to the window** switch in Settings → Limits
+(`limits.contextSizing`, on by default), imported from `[limits] context_sizing` and passed to
+`AgentBuilder::context_sizing`, new in agent86-core 1.4.1 (item 7 below, PR #22). 1.4.1 also brings
+serde_json 1.0.157. `docs/releases/v1.4.0.md`.
+
 **After 1.3.0, in this order.** Collected from the notes above (not-yet-done and not-verified
 items) and §8; each is a release of its own unless small enough to ride along.
 
@@ -443,7 +449,7 @@ items) and §8; each is a release of its own unless small enough to ride along.
 | 4 | **Math and Mermaid in the viewer** | Needs a CSP decision: KaTeX sets inline `style=` and Mermaid adds `<style>` to its SVGs, both blocked in release builds. Try KaTeX's MathML output first; loosen `style-src-attr` only by an explicit decision; load Mermaid lazily (several MB) |
 | 5 | **agent86UI remote media setting**, once agent86's `[ui] agent86ui_remote_media` is in an agent86-core release we pin | Off today with no setting (1.1.0) |
 | 6 | **Upstream asks**: promote `Memory::store`, `build_embedder`, the keyring, and the catalogue out of `unstable.rs` into `sdk`; fix `/agent` (`Turn::specialist`) ignoring `isolation: worktree` | Lets the `=` pin on agent86-core relax (§9); depends on agent86's schedule |
-| 7 | **Context sizing setting** (asked for 2026-12-13; built, unreleased, on agent86-core and agent86-ui 1.4.1): a **Size context to the window** switch in Settings (the limits section), stored as `limits.contextSizing`. The switch is the setting itself: checked means sizing on, the default (today's behaviour). It is imported from `[limits] context_sizing` by `cli_import.rs` and passed to the builder in `agent_factory.rs` through `AgentBuilder::context_sizing`. A change applies to new threads, as the other limits do. Its help text says what it trades: on, each tool result is cut to a share of the budget and, once a request passes half the budget, older results go to the model as short stubs (the conversation keeps them whole); off, results go whole until compaction, which recalls more of what earlier turns read on a large window at the cost of more input tokens per request. Tests: settings default and a file without the field, the import, the factory passing the flag (a scripted turn past half the budget), the form | Needs agent86-core 1.4.1, which adds `AgentBuilder::context_sizing`; before it the builder always sized. A 2026-12-13 needle test on a 500k local window recalled 1 of 3 facts across turns with sizing on, 3 of 3 with it off, and the CLI's setting cannot reach the app |
+| 7 | **Context sizing setting** (asked for 2026-12-13; built for 1.4.0, on agent86-core and agent86-ui 1.4.1): a **Size context to the window** switch in Settings (the limits section), stored as `limits.contextSizing`. The switch is the setting itself: checked means sizing on, the default (today's behaviour). It is imported from `[limits] context_sizing` by `cli_import.rs` and passed to the builder in `agent_factory.rs` through `AgentBuilder::context_sizing`. A change applies to new threads, as the other limits do. Its help text says what it trades: on, each tool result is cut to a share of the budget and, once a request passes half the budget, older results go to the model as short stubs (the conversation keeps them whole); off, results go whole until compaction, which recalls more of what earlier turns read on a large window at the cost of more input tokens per request. Tests: settings default and a file without the field, the import, the factory passing the flag (a scripted turn past half the budget), the form | Needs agent86-core 1.4.1, which adds `AgentBuilder::context_sizing`; before it the builder always sized. A 2026-12-13 needle test on a 500k local window recalled 1 of 3 facts across turns with sizing on, 3 of 3 with it off, and the CLI's setting cannot reach the app |
 | 8 | **Shared UI package with agent86-web** (D1) | Only if drift starts to cost; the Markdown viewer is a candidate to share |
 
 ## 8. Testing
