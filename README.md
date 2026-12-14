@@ -110,7 +110,7 @@ SmartScreen and macOS Gatekeeper warn on first launch; the
 
 ## Status
 
-Version 1.3.0 embeds agent86-core 1.4.0. Version 1.0.0 (2026-11-20) did everything above except
+Version 1.4.0 embeds agent86-core 1.4.1. Version 1.0.0 (2026-11-20) did everything above except
 the agent's forms and the Markdown viewer; the plan and milestones are in
 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
@@ -130,6 +130,8 @@ the agent's forms and the Markdown viewer; the plan and milestones are in
 - [x] 1.3.0: agent86-core and agent86-ui 1.4.0: a local server's prompt cache holds across turns,
       a nudge when Ollama's runner is stuck, and unfinished turns can be continued in the library
       (see [docs/releases/v1.3.0.md](docs/releases/v1.3.0.md))
+- [x] 1.4.0: a context sizing setting, so a large window can keep earlier tool results whole;
+      agent86-core and agent86-ui 1.4.1 (see [docs/releases/v1.4.0.md](docs/releases/v1.4.0.md))
 - [ ] End-to-end tests: Playwright against the Vite build on every PR, then a small
       `tauri-driver` suite
 - [ ] Release verification: a real install-and-update cycle on all three systems
