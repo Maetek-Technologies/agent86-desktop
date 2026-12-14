@@ -340,6 +340,12 @@ function LimitsSection({ draft, onChange }: Props) {
             onChange={(v) => v !== null && onChange({ ...draft, tools: { mentionMaxBytes: v } })}
           />
         </div>
+        <Toggle
+          label="Size context to the window"
+          hint="On, each tool result is cut to a share of the context budget, and once a request passes half of it, older results reach the model as short stubs: fewer tokens, but the model can lose what earlier turns read. Off, results stay whole until the conversation is compacted, which suits a large window."
+          checked={limits.contextSizing}
+          onChange={(contextSizing) => setLimits({ contextSizing })}
+        />
       </Section>
       <Section title="Sub-agents and skills">
         <Toggle
