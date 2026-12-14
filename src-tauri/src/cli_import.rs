@@ -104,6 +104,7 @@ struct FileLimits {
     max_wall_clock_s: Option<u64>,
     tool_timeout_s: Option<u64>,
     max_output_tokens: Option<u32>,
+    context_sizing: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -246,6 +247,7 @@ pub fn convert(text: &str) -> Result<(Settings, Vec<String>), String> {
     take!(settings.limits.max_wall_clock_s, limits.max_wall_clock_s);
     take!(settings.limits.tool_timeout_s, limits.tool_timeout_s);
     take!(settings.limits.max_output_tokens, limits.max_output_tokens);
+    take!(settings.limits.context_sizing, limits.context_sizing);
 
     let guardrails = &file.guardrails;
     take!(settings.guardrails.approval, guardrails.approval);
@@ -502,6 +504,7 @@ base_url = "https://api.together.xyz/v1"
 [limits]
 max_steps = 60
 max_cost_usd = 2.5
+context_sizing = false
 
 [guardrails]
 approval = "auto"
@@ -549,6 +552,7 @@ mode = "docker"
         assert_eq!(settings.limits.max_steps, 60);
         assert_eq!(settings.limits.max_cost_usd, 2.5);
         assert_eq!(settings.limits.tool_timeout_s, 60);
+        assert!(!settings.limits.context_sizing);
         assert_eq!(settings.guardrails.approval, Approval::Auto);
         assert_eq!(settings.guardrails.egress, Egress::Redact);
         assert_eq!(settings.guardrails.ingress, Ingress::Warn);

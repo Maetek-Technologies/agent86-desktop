@@ -306,6 +306,7 @@ pub fn thread_plan(
         .max_steps(limits.max_steps)
         .max_cost_usd(limits.max_cost_usd)
         .max_wall_clock_s(limits.max_wall_clock_s)
+        .context_sizing(limits.context_sizing)
         .tool_timeout(Duration::from_secs(limits.tool_timeout_s));
 
     // The default model is named too, so a specialist whose `model:` line names it resolves.
@@ -613,6 +614,127 @@ mod tests {
             .unwrap();
         let _entered = runtime.enter();
         assert!(plan.builder.build().is_ok());
+    }
+
+    /// Replies with one `read_page` call per page, then an answer, keeping every request.
+    struct Pages {
+        replies:
+            std::sync::Mutex<std::collections::VecDeque<agent86_core::sdk::providers::Completion>>,
+        requests: std::sync::Mutex<Vec<CompletionRequest>>,
+    }
+
+    impl Provider for Pages {
+        fn name(&self) -> &str {
+            "pages"
+        }
+
+        fn model(&self) -> &str {
+            "pages"
+        }
+
+        fn stream(
+            &self,
+            request: CompletionRequest,
+        ) -> agent86_core::sdk::providers::DeltaStream<'_> {
+            use futures_util::StreamExt;
+            self.requests.lock().unwrap().push(request);
+            let completion = self.replies.lock().unwrap().pop_front().unwrap_or_default();
+            futures_util::stream::iter([Ok(agent86_core::sdk::providers::CompletionDelta {
+                done: true,
+                completion: Some(completion),
+                ..Default::default()
+            })])
+            .boxed()
+        }
+
+        fn fresh(&self) -> Result<Arc<dyn Provider>, agent86_core::sdk::providers::ProviderError> {
+            Err(
+                agent86_core::sdk::providers::ProviderError::InvalidSetting {
+                    provider: "pages".into(),
+                    detail: "no delegation in this test".into(),
+                },
+            )
+        }
+    }
+
+    /// What the model was last shown of page 1, in a thread planned from settings with
+    /// `sizing`, after one turn read five 20,000-character pages in a 64,000-token window:
+    /// past half the budget, still under it, so nothing is compacted either way.
+    fn first_page_seen(sizing: bool) -> String {
+        use agent86_core::sdk::providers::Completion;
+        use agent86_core::sdk::{FnTool, ToolCall};
+        use serde_json::{json, Map, Value};
+
+        let mut settings = settings();
+        settings.limits.context_sizing = sizing;
+        settings.guardrails.approval = Approval::Auto;
+        settings.agents.enabled = false;
+        settings.skills.enabled = false;
+        settings
+            .model
+            .context_windows
+            .insert("vllm:qwen".into(), 64_000);
+        let dir = tempfile::tempdir().unwrap();
+        let plan = thread_plan(&settings, dir.path().into(), None, &FakeKeys::default()).unwrap();
+
+        let mut replies: std::collections::VecDeque<Completion> = (1..=5)
+            .map(|n| Completion {
+                tool_calls: vec![ToolCall {
+                    id: format!("c{n}"),
+                    name: "read_page".into(),
+                    arguments: json!({ "n": n }).as_object().cloned().unwrap(),
+                }],
+                ..Completion::default()
+            })
+            .collect();
+        replies.push_back(Completion {
+            text: "Read them all.".into(),
+            ..Completion::default()
+        });
+        let provider = Arc::new(Pages {
+            replies: std::sync::Mutex::new(replies),
+            requests: std::sync::Mutex::new(Vec::new()),
+        });
+        let page = FnTool::new(
+            "read_page",
+            "One page of a long document.",
+            json!({"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}),
+            |args: &Map<String, Value>, _ctx| {
+                let n = args.get("n").and_then(Value::as_i64).unwrap_or(0);
+                let head = format!("page {n}: ");
+                Ok(format!("{head}{}", "x".repeat(20_000 - head.len())))
+            },
+        );
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut agent = runtime
+            .block_on(async { plan.builder.provider(provider.clone()).tool(page).build() })
+            .unwrap();
+        let result = runtime.block_on(agent.run("Read pages 1 to 5.")).unwrap();
+        assert_eq!(result.answer, "Read them all.");
+        let requests = provider.requests.lock().unwrap();
+        assert_eq!(requests.len(), 6);
+        requests
+            .last()
+            .unwrap()
+            .messages
+            .iter()
+            .find(|message| message.tool_call_id.as_deref() == Some("c1"))
+            .map(|message| message.content.clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn the_plan_sizes_context_unless_the_setting_is_off() {
+        let sized = first_page_seen(true);
+        assert!(sized.starts_with("page 1: "), "{sized}");
+        assert!(sized.len() < 1_000, "{}", sized.len());
+        let whole = first_page_seen(false);
+        assert!(whole.starts_with("page 1: "));
+        assert_eq!(whole.chars().count(), 20_000);
     }
 
     #[test]

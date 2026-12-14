@@ -327,6 +327,10 @@ pub struct LimitSettings {
     pub tool_timeout_s: u64,
     /// The most tokens one model call may write, unless the provider sets its own cap.
     pub max_output_tokens: u32,
+    /// Whether context is sized to the window (`[limits] context_sizing`): each tool result is
+    /// cut to a share of the budget, and older results go to the model as short stubs once a
+    /// request passes half of it. Off, results go whole until compaction.
+    pub context_sizing: bool,
 }
 
 impl Default for LimitSettings {
@@ -337,6 +341,7 @@ impl Default for LimitSettings {
             max_wall_clock_s: 900,
             tool_timeout_s: 60,
             max_output_tokens: 8192,
+            context_sizing: true,
         }
     }
 }
@@ -884,6 +889,7 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(settings.limits.max_steps, 40);
         assert_eq!(settings.limits.max_cost_usd, 5.0);
+        assert!(settings.limits.context_sizing);
         assert_eq!(settings.guardrails.approval, Approval::Ask);
         assert_eq!(settings.memory.path, "~/.agent86/memory.db");
         assert_eq!(settings.problems(), vec!["Choose the default model."]);
@@ -962,6 +968,8 @@ mod tests {
             .unwrap();
         assert_eq!(settings.limits.max_steps, 7);
         assert_eq!(settings.limits.tool_timeout_s, 60);
+        // A file saved before the setting existed keeps sizing on.
+        assert!(settings.limits.context_sizing);
         std::fs::write(&path, "{not json").unwrap();
         assert!(SettingsStore::open(Some(dir.path())).get().is_err());
         std::fs::write(&path, r#"{"version":99}"#).unwrap();

@@ -20,4 +20,10 @@ toolTimeoutS: number,
 /**
  * The most tokens one model call may write, unless the provider sets its own cap.
  */
-maxOutputTokens: number, };
+maxOutputTokens: number, 
+/**
+ * Whether context is sized to the window (`[limits] context_sizing`): each tool result is
+ * cut to a share of the budget, and older results go to the model as short stubs once a
+ * request passes half of it. Off, results go whole until compaction.
+ */
+contextSizing: boolean, };

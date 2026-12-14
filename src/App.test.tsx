@@ -91,6 +91,7 @@ function defaults(): Settings {
       maxWallClockS: 900,
       toolTimeoutS: 60,
       maxOutputTokens: 8192,
+      contextSizing: true,
     },
     guardrails: { approval: "ask", ingress: "warn", egress: "warn", scanObservations: true },
     mcpServers: {},
@@ -665,10 +666,14 @@ test("settings: edits a limit and saves; stores a key at once", async () => {
   expect(await screen.findByRole("heading", { name: "Settings" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Limits" }));
   fireEvent.change(screen.getByLabelText("Steps per turn"), { target: { value: "75" } });
+  const sizing = screen.getByLabelText(/Size context to the window/) as HTMLInputElement;
+  expect(sizing.checked).toBe(true);
+  fireEvent.click(sizing);
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText(/Saved\. New threads use these settings\./)).toBeTruthy();
   const settings = calls.find((c) => c.cmd === "save_settings")?.args.settings as Settings;
   expect(settings.limits.maxSteps).toBe(75);
+  expect(settings.limits.contextSizing).toBe(false);
 
   fireEvent.click(screen.getByRole("button", { name: "Providers" }));
   expect(await screen.findByText(/No key \(none needed/)).toBeTruthy();
