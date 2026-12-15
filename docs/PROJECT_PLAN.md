@@ -438,6 +438,51 @@ to 1.4.0, ready to tag. A **Size context to the window** switch in Settings → 
 `AgentBuilder::context_sizing`, new in agent86-core 1.4.1 (item 7 below, PR #22). 1.4.1 also brings
 serde_json 1.0.157. `docs/releases/v1.4.0.md`.
 
+**1.5.0: scheduled jobs; agent86-core 1.5.0.** Planned 2026-12-15, shipped as one release (steps
+0–7 below, one PR each). agent86 1.5.0 lets the model create jobs that a per-user OS timer runs
+as fresh turns. Under the default `ask`, a run does its reads and *parks* at its first side
+effect until the user continues it (agent86's ADR 0007 and `docs/scheduling.md`). The app
+**does not run jobs**: the runner is in the `agent86` binary, which the OS entry calls every
+minute, and a runner in the app would compete for the run lock and work only while the app is
+open. The app shows the jobs, says whether they will fire, and hands running and continuing to
+the CLI. Its rules on trust and approvals are unchanged, and nothing widens a job's scope.
+
+What shapes it (checked against agent86 `v1.5.0`):
+
+- **Runs use the CLI's configuration**, not the app's settings: `~/.agent86/config.toml`, and
+  the model from the job, else its specialist, else `[schedule] default_model`, else
+  `[model] default`.
+- **The store** (`~/.agent86/schedule.json`, or the CLI's `[schedule] path`) is changed only
+  through `agent86_core::schedule::Scheduler`, under its lock. A store that does not parse, or
+  that a newer version wrote, is never written. `schedule` is outside `sdk`, so this goes in
+  `unstable.rs`.
+- **Continuing is not only a session operation.** `agent86 schedule continue` takes the run
+  lock, runs under the job's own setup and scope, and updates `last_run`. `continue_turn` (or a
+  new prompt) on the run's session does none of that, so the job would stay `parked` and not
+  fire for up to 72 hours (agent86#227). `schedule continue` asks a parked run's question only at
+  a terminal.
+- **The CLI prints text**: only `schedule show` prints JSON (agent86#229).
+- **`install-service` records the installing process's `PATH`** and checks its environment for
+  keys. A Finder-launched app's `PATH` lacks `node`, `npx`, and the npm launcher (agent86#230).
+- **The CLI already sends the notifications** (`[schedule] notify`), so the app sends none of
+  its own.
+
+| Step | Work | Done when |
+| ---- | ---- | --------- |
+| 0 | Bump `agent86-core` to `=1.5.0` | `Cargo.toml`, the lockfile, and the pin in §9. `sdk` is unchanged, and the app has no `Tool` impls and builds no `ToolContext`. The suite, clippy, and fmt pass |
+| 1 | The store (`unstable::schedule`) | The path from the CLI's `[schedule] path` (read with `toml`, as `cli_import.rs` reads the file) or the default. List jobs, and cancel one under the lock. A broken or newer store is reported and never written. Each job's model is shown as it will resolve. Typed through ts-rs. Rust tests in a temporary home: empty, list, cancel, broken and newer stores left byte-for-byte unchanged, each step of the model order |
+| 2 | The CLI (`cli.rs`) | A `Cli` trait. The binary is found through the login shell (`$SHELL -l -c 'command -v agent86'`) on macOS and Linux, and on `PATH` on Windows. `schedule status` is parsed into a typed status (CLI found or missing; entry installed, active, active state unknown, or not installed; binary still there or gone), and unrecognised output is "unknown" with the raw text. Tests use a fake `agent86` script and recorded outputs |
+| 3 | Jobs panel and scheduler status | A Jobs panel, opened as the memory panel is: task, schedule, next fire, workspace, approval, model, the last run with its status and output, and a parked run's question. Cancel asks first. A status line says whether jobs will fire, and **Install** or **Repair** runs `install-service` through the login shell after a confirmation that shows the command, then shows its whole output (including the key warning) and the command for the user to run themselves. Vitest for the panel and each status. Rust: the command goes through the trait, and nothing is ever installed in tests |
+| 4 | Run now and Continue | **Run now** starts `agent86 schedule run <id>` in the background, reports a busy run lock and failures, and refreshes the panel. **Continue**, for a last run that is `parked`, `interrupted`, `stopped`, `failed`, or `expired`, opens the user's terminal on `agent86 schedule continue <id>`: Terminal through a temporary `.command` file on macOS; `cmd /k` on Windows; `$TERMINAL`, `x-terminal-emulator`, `gnome-terminal`, or `konsole` on Linux, else the command to copy. Behind a trait. Tests build each OS's command, check the busy and failed paths, and check the id is an argument, never part of a shell string |
+| 5 | Job runs in the sessions list | A session that is a job's `last_run.session_id` is marked as a job run, and as waiting when it is parked. While that run is `running`, `parked`, `interrupted`, `stopped`, or `failed`, the session is read-only: no composer and no `continue_turn`, with the question and the Continue button from step 4. **Rust refuses a prompt or a continue on it**, so the rule does not depend on the UI. Older runs, and finished last runs, open as ordinary sessions. Tests in Rust and Vitest |
+| 6 | Since you last looked | A pure function compares the store with the app's own seen record, in the app's data directory and never in the CLI's `schedule-seen.json`. It finds new jobs, runs ended since the last look, and parked runs (counted until they are answered). The result is a line in the tray menu and a badge on the Jobs entry. The store is read again when the window gets focus, and every 60 s while the tray is shown. No notifications. Tests with a fixed clock |
+| 7 | Docs | USER_GUIDE, "Scheduled jobs"; SECURITY and §5 (no secrets in commands, the read-only rule, the login-shell install); `docs/releases/v1.5.0.md`; the version bump |
+
+Waiting on agent86: **Continue inside the app**, with the approval panel and forced to ask
+whatever the app's approval mode (agent86#227); **jobs created from app threads**, with the
+creation approval showing the whole definition and, for `auto`, the unattended tools, and the
+job's model checked against the CLI's config and set explicitly (agent86#228).
+
 **After 1.3.0, in this order.** Collected from the notes above (not-yet-done and not-verified
 items) and §8; each is a release of its own unless small enough to ride along.
 
@@ -448,7 +493,7 @@ items) and §8; each is a release of its own unless small enough to ride along.
 | 3 | **Code signing**: Authenticode and Apple Developer ID with notarization (wired in `release.yml`, secrets missing) | Removes the SmartScreen and Gatekeeper steps from the user guide; waits on certificates |
 | 4 | **Math and Mermaid in the viewer** | Needs a CSP decision: KaTeX sets inline `style=` and Mermaid adds `<style>` to its SVGs, both blocked in release builds. Try KaTeX's MathML output first; loosen `style-src-attr` only by an explicit decision; load Mermaid lazily (several MB) |
 | 5 | **agent86UI remote media setting**, once agent86's `[ui] agent86ui_remote_media` is in an agent86-core release we pin | Off today with no setting (1.1.0) |
-| 6 | **Upstream asks**: promote `Memory::store`, `build_embedder`, the keyring, and the catalogue out of `unstable.rs` into `sdk`; fix `/agent` (`Turn::specialist`) ignoring `isolation: worktree` | Lets the `=` pin on agent86-core relax (§9); depends on agent86's schedule |
+| 6 | **Upstream asks**: promote `Memory::store`, `build_embedder`, the keyring, and the catalogue out of `unstable.rs` into `sdk`; fix `/agent` (`Turn::specialist`) ignoring `isolation: worktree`. For scheduled jobs (1.5.0), filed 2026-12-15: agent86#227, continuing a job's run from an embedding, which would replace the terminal hand-off and the read-only rule (steps 4–5); #228, `AgentBuilder::schedule`, which would let threads create jobs; #229, `schedule status --json`, which would replace the text parsing (step 2); #230, `install-service --path`, which would replace the login-shell wrapper (step 3); #231, the job store in `sdk`, which would replace `unstable::schedule` (step 1) | Lets the `=` pin on agent86-core relax (§9); depends on agent86's schedule |
 | 7 | **Context sizing setting** (asked for 2026-12-13; built for 1.4.0, on agent86-core and agent86-ui 1.4.1): a **Size context to the window** switch in Settings (the limits section), stored as `limits.contextSizing`. The switch is the setting itself: checked means sizing on, the default (today's behaviour). It is imported from `[limits] context_sizing` by `cli_import.rs` and passed to the builder in `agent_factory.rs` through `AgentBuilder::context_sizing`. A change applies to new threads, as the other limits do. Its help text says what it trades: on, each tool result is cut to a share of the budget and, once a request passes half the budget, older results go to the model as short stubs (the conversation keeps them whole); off, results go whole until compaction, which recalls more of what earlier turns read on a large window at the cost of more input tokens per request. Tests: settings default and a file without the field, the import, the factory passing the flag (a scripted turn past half the budget), the form | Needs agent86-core 1.4.1, which adds `AgentBuilder::context_sizing`; before it the builder always sized. A 2026-12-13 needle test on a 500k local window recalled 1 of 3 facts across turns with sizing on, 3 of 3 with it off, and the CLI's setting cannot reach the app |
 | 8 | **Shared UI package with agent86-web** (D1) | Only if drift starts to cost; the Markdown viewer is a candidate to share |
 
