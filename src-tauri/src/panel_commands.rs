@@ -1,5 +1,6 @@
 //! Commands behind the memory and secrets panels and project trust. Thin, like commands.rs.
 
+use crate::cli::{self, Cli, SchedulerStatus, SystemCli};
 use crate::jobs::{self, JobList};
 use crate::memory_panel::{self, MemoryEntry, MemoryKind, MemoryPage};
 use crate::secrets::SecretList;
@@ -65,6 +66,17 @@ pub async fn list_jobs() -> Result<JobList, String> {
 #[tauri::command]
 pub async fn cancel_job(id: String) -> Result<(), String> {
     blocking(move || jobs::cancel(&home()?, &id)).await
+}
+
+/// Whether scheduled jobs will fire: the CLI the user's environment runs, and its OS entry.
+/// Reads the login shell's environment and runs the CLI twice, so it can take a few seconds.
+#[tauri::command]
+pub async fn scheduler_status() -> Result<SchedulerStatus, String> {
+    blocking(|| {
+        let (cli, note) = SystemCli::for_user();
+        Ok(cli::status(cli.as_ref().map(|cli| cli as &dyn Cli), note))
+    })
+    .await
 }
 
 fn home() -> Result<PathBuf, String> {

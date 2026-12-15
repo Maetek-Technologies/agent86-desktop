@@ -22,6 +22,7 @@ import type {
   ProjectContent,
   ProviderSettings,
   ReloadedThread,
+  SchedulerStatus,
   SecretList,
   TrustedProject,
   SessionList,
@@ -46,6 +47,7 @@ export type {
   MemoryPage,
   ProjectContent,
   ReloadedThread,
+  SchedulerStatus,
   SecretList,
   SessionList,
   Settings,
@@ -295,6 +297,14 @@ export function listJobs(): Promise<JobList> {
 /** Remove a scheduled job (ask the user first). A run already under way finishes. */
 export function cancelJob(id: string): Promise<void> {
   return invoke("cancel_job", { id });
+}
+
+/**
+ * Whether scheduled jobs will fire: the agent86 CLI the user's login environment runs, and its
+ * OS entry. Takes a few seconds (it reads the login shell's environment and runs the CLI).
+ */
+export function schedulerStatus(): Promise<SchedulerStatus> {
+  return invoke<SchedulerStatus>("scheduler_status");
 }
 
 /** The secrets a thread holds or its project remembers: names only. */
