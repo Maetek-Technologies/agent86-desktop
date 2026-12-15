@@ -51,6 +51,7 @@ import { Tabs } from "./shell/Tabs.tsx";
 import { applyTheme } from "./shell/theme.ts";
 import { folderName, NO_TABS, tabsReduce, type Tab, type TabsAction } from "./shell/tabs.ts";
 import { LogsView } from "./logs/LogsView.tsx";
+import { JobsPanel } from "./jobs/JobsPanel.tsx";
 import { MemoryPanel } from "./memory/MemoryPanel.tsx";
 import { FirstRun } from "./settings/FirstRun.tsx";
 import { SettingsView, type SectionName } from "./settings/SettingsView.tsx";
@@ -73,6 +74,7 @@ export function App() {
   const [settingsSection, setSettingsSection] = useState<SectionName>("Model");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [showMemory, setShowMemory] = useState(false);
+  const [showJobs, setShowJobs] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   // The sessions panel: shown or hidden (‹ › beside the tabs, or Mod+B) and its width.
   const [sidebar, setSidebar] = useState(loadSidebar);
@@ -413,8 +415,16 @@ export function App() {
           onRefresh={refreshSessions}
           onSettings={toggleSettings}
           settingsOpen={showSettings}
-          onMemory={() => setShowMemory((open) => !open)}
+          onMemory={() => {
+            setShowJobs(false);
+            setShowMemory((open) => !open);
+          }}
           memoryOpen={showMemory}
+          onJobs={() => {
+            setShowMemory(false);
+            setShowJobs((open) => !open);
+          }}
+          jobsOpen={showJobs}
           update={update}
           onUpdate={() => openSettings("About")}
           onLogs={() => setShowLogs((open) => !open)}
@@ -471,7 +481,10 @@ export function App() {
                 <TabView
                   tab={tab}
                   dispatchTab={dispatch}
-                  onMemory={() => setShowMemory(true)}
+                  onMemory={() => {
+                    setShowJobs(false);
+                    setShowMemory(true);
+                  }}
                   onLogs={() => setShowLogs(true)}
                 />
               ) : (
@@ -493,6 +506,11 @@ export function App() {
           {showMemory && (
             <div className="absolute inset-y-0 right-0 z-20 w-96 border-l border-border shadow-xl">
               <MemoryPanel onClose={() => setShowMemory(false)} />
+            </div>
+          )}
+          {showJobs && (
+            <div className="absolute inset-y-0 right-0 z-20 w-96 border-l border-border shadow-xl">
+              <JobsPanel onClose={() => setShowJobs(false)} />
             </div>
           )}
           {showLogs && (

@@ -18,6 +18,7 @@ export type { GuardrailSettings } from "./generated/GuardrailSettings";
 export type { HistoryItem } from "./generated/HistoryItem";
 export type { ImportPreview } from "./generated/ImportPreview";
 export type { Ingress } from "./generated/Ingress";
+export type { InstallOutcome } from "./generated/InstallOutcome";
 export type { JobInfo } from "./generated/JobInfo";
 export type { JobList } from "./generated/JobList";
 export type { KeyState } from "./generated/KeyState";

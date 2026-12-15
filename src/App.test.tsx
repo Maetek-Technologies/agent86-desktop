@@ -826,6 +826,37 @@ test("secrets: /secrets opens the panel; a secret is added and remembered", asyn
   expect(calls.map((c) => c.cmd)).not.toContain("prompt");
 });
 
+test("jobs: the sidebar opens the jobs panel, which shares its place with memory", async () => {
+  const calls = backend((cmd) => {
+    if (cmd === "list_jobs")
+      return { jobs: [], store: "/home/u/.agent86/schedule.json", enabled: true };
+    if (cmd === "scheduler_status")
+      return {
+        cli: null,
+        cliVersion: null,
+        cliSupportsJobs: false,
+        service: "notChecked",
+        entryBinary: null,
+        entryBinaryExists: null,
+        detail: null,
+      };
+    if (cmd === "list_memory") return { entries: [], more: false };
+    return undefined;
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: /Jobs/ }));
+  const panel = await screen.findByRole("complementary", { name: "Scheduled jobs" });
+  expect(await within(panel).findByText(/agent86 CLI was not found/)).toBeTruthy();
+  expect(within(panel).getByText(/No scheduled jobs/)).toBeTruthy();
+  expect(calls.map((c) => c.cmd)).toEqual(
+    expect.arrayContaining(["list_jobs", "scheduler_status"]),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /Memory/ }));
+  expect(await screen.findByRole("complementary", { name: "Memory" })).toBeTruthy();
+  expect(screen.queryByRole("complementary", { name: "Scheduled jobs" })).toBeNull();
+});
+
 test("memory: lists facts, pins one, and forgets one after confirming", async () => {
   const fact = (id: number, text: string, pinned = false) => ({
     kind: "fact",
