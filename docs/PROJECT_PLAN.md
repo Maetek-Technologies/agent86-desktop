@@ -229,7 +229,7 @@ agent86-desktop/
 │   ├── settings/          # new: providers, keys, limits, MCP, first-run
 │   └── ...                # markdown/, highlight/, tools/, thread/, shell/, secrets/, memory/, trust/
 ├── src-tauri/
-│   ├── Cargo.toml         # tauri 2, agent86-core = "=1.4.1", tokio, serde, ts-rs, keyring
+│   ├── Cargo.toml         # tauri 2, agent86-core = "=1.5.0", tokio, serde, ts-rs, keyring
 │   ├── tauri.conf.json, capabilities/
 │   └── src/               # see 3.1
 └── .github/workflows/     # ci.yml (lint, test, build); release.yml (tauri-action matrix)
@@ -471,7 +471,7 @@ items) and §8; each is a release of its own unless small enough to ride along.
 
 | Risk | Mitigation |
 | --- | --- |
-| Memory facts and pins, and the CLI-compatible embedder (required by D2), need `Memory::store()` and `build_embedder`, which have no semver promise | Pin `agent86-core = "=1.4.1"`; isolate in `unstable.rs`; ask upstream to promote these into `sdk` (same author) |
+| Memory facts and pins, and the CLI-compatible embedder (required by D2), need `Memory::store()` and `build_embedder`, which have no semver promise | Pin `agent86-core = "=1.5.0"`; isolate in `unstable.rs`; ask upstream to promote these into `sdk` (same author) |
 | `local-embeddings` (candle, tokenizers, enabled per D2) roughly doubles dependencies and binary size, and lengthens three-OS CI builds | Cache cargo builds in CI; measure installer size in M0 |
 | Blocking callbacks on the turn thread could deadlock on cancel or close | Cancel and close always resolve pending questions; test it |
 | The UI is coupled to ACP-shaped state (`ToolKind`, `locations`, ACP diff content) | Keep the state shape; derive kind and locations from tool name and args in Rust; use `ApprovalPreview.change` for diffs |
