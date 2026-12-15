@@ -182,6 +182,18 @@ pub struct CliOutput {
     stdout_bytes: Vec<u8>,
 }
 
+impl CliOutput {
+    #[cfg(test)]
+    pub fn for_test(success: bool, stdout: &str, stderr: &str) -> Self {
+        Self {
+            success,
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+            stdout_bytes: stdout.as_bytes().to_vec(),
+        }
+    }
+}
+
 /// The agent86 CLI. Behind a trait so tests use a fake, and never install a real OS entry.
 pub trait Cli: Send + Sync {
     /// The executable.
@@ -209,6 +221,129 @@ impl SystemCli {
         let (environment, note) = user_environment();
         let cli = find_agent86(&environment).map(|binary| Self::new(binary, environment));
         (cli, note)
+    }
+
+    /// The user's CLI if it has scheduled jobs (1.5.0 or later), else why not.
+    pub fn for_jobs() -> Result<Self, String> {
+        let (cli, _) = Self::for_user();
+        let cli = cli.ok_or_else(|| "The agent86 CLI was not found.".to_owned())?;
+        let version = cli.run(&["--version"], QUICK)?;
+        let text = version.stdout.trim();
+        if version.success && parse_version(text).is_some_and(|v| v >= MIN_VERSION) {
+            Ok(cli)
+        } else {
+            Err(format!(
+                "{} is too old for scheduled jobs; update it to 1.5.0 or later.",
+                if text.is_empty() {
+                    "The agent86 CLI"
+                } else {
+                    text
+                }
+            ))
+        }
+    }
+
+    /// This CLI for `install-service`, with each `PATH` directory that is or passes through a
+    /// symlink replaced by where it leads. The OS entry records `PATH`, and an npm install's
+    /// binary is found on it; a version manager's per-shell directory (fnm's
+    /// `fnm_multishells/<id>`) would otherwise be recorded, and it does not outlive the shell
+    /// (agent86#232). The cost: the entry keeps today's Node version until it is installed again.
+    pub fn for_install(&self) -> Self {
+        Self::new(
+            resolve_symlinks(&self.binary),
+            self.environment.with_resolved_path(),
+        )
+    }
+}
+
+impl Environment {
+    /// This environment with every `PATH` directory resolved through its symlinks.
+    pub fn with_resolved_path(&self) -> Self {
+        let Some(path) = self.var("PATH") else {
+            return self.clone();
+        };
+        let dirs: Vec<PathBuf> = std::env::split_paths(path)
+            .map(|dir| resolve_symlinks(&dir))
+            .collect();
+        let Ok(resolved) = std::env::join_paths(dirs) else {
+            return self.clone();
+        };
+        let vars = self
+            .0
+            .iter()
+            .map(|(key, value)| {
+                if key_matches(key, "PATH") {
+                    (key.clone(), resolved.clone())
+                } else {
+                    (key.clone(), value.clone())
+                }
+            })
+            .collect();
+        Self(vars)
+    }
+}
+
+/// `path` with its directory resolved through symlinks, and its file name kept: a launcher is
+/// itself a symlink (npm's points at a `.js` file), so only the directory is resolved. A path
+/// that cannot be resolved is kept as it is.
+fn resolve_symlinks(path: &Path) -> PathBuf {
+    if path.is_dir() {
+        return std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(dir), Some(name)) if !dir.as_os_str().is_empty() => std::fs::canonicalize(dir)
+            .map(|dir| dir.join(name))
+            .unwrap_or_else(|_| path.to_owned()),
+        _ => path.to_owned(),
+    }
+}
+
+/// How long `install-service` may take (it asks the service manager to load the entry).
+const INSTALL: Duration = Duration::from_secs(120);
+
+/// The command a user can run themselves instead of Install.
+pub const INSTALL_COMMAND: &str = "agent86 schedule install-service";
+
+/// What `install-service` did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InstallOutcome {
+    pub success: bool,
+    /// Everything it printed, warnings included (a key only in the shell's environment, which
+    /// the OS entry will not have).
+    pub output: String,
+    /// The command to run at a terminal instead.
+    pub command: String,
+}
+
+/// Install (or replace) the CLI's per-user OS entry with `cli`.
+pub fn install_service(cli: &dyn Cli) -> InstallOutcome {
+    let (success, output) = match cli.run(&["schedule", "install-service"], INSTALL) {
+        Ok(output) => {
+            let text = format!("{}\n{}", output.stdout.trim(), output.stderr.trim());
+            (output.success, text.trim().to_owned())
+        }
+        Err(why) => (
+            false,
+            format!("agent86 schedule install-service failed: {why}"),
+        ),
+    };
+    InstallOutcome {
+        success,
+        output,
+        command: INSTALL_COMMAND.to_owned(),
+    }
+}
+
+/// Cancel job `id` through `cli` (`agent86 schedule cancel`), so the CLI's run log and trace
+/// record it.
+pub fn cancel_job(cli: &dyn Cli, id: &str) -> Result<(), String> {
+    let output = cli.run(&["schedule", "cancel", id], QUICK)?;
+    if output.success {
+        Ok(())
+    } else {
+        Err(failure_text(&output))
     }
 }
 
@@ -754,5 +889,75 @@ exec env -i PATH=/login/bin:/usr/bin:/bin FROM_PROFILE=yes /bin/sh -c "$4""#,
 
         let broken = script(dir.path(), "broken-shell", "exit 1");
         assert!(login_environment(&broken, SHELL_TIMEOUT).is_err());
+    }
+
+    #[test]
+    fn install_shows_everything_the_cli_said_and_the_command() {
+        let cli = FakeCli::new(vec![(
+            "schedule install-service",
+            said(
+                true,
+                "installed com.maetek.agent86.schedule\n",
+                "warning: OPENAI_API_KEY is only in your environment; the service will not see it\n",
+            ),
+        )]);
+        let outcome = install_service(&cli);
+        assert!(outcome.success);
+        assert!(outcome
+            .output
+            .contains("installed com.maetek.agent86.schedule"));
+        assert!(outcome.output.contains("only in your environment"));
+        assert_eq!(outcome.command, "agent86 schedule install-service");
+
+        let failing = FakeCli::new(vec![(
+            "schedule install-service",
+            said(false, "", "error: launchctl bootstrap failed"),
+        )]);
+        let outcome = install_service(&failing);
+        assert!(!outcome.success);
+        assert_eq!(outcome.output, "error: launchctl bootstrap failed");
+
+        let missing = FakeCli::new(vec![]);
+        assert!(!install_service(&missing).success);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_resolves_a_version_managers_per_shell_directory() {
+        // As fnm sets it up: a per-shell symlink to one Node installation, first on PATH, with
+        // the launcher inside it a symlink to a script.
+        let root = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(root.path()).unwrap();
+        let installation = root.join("node-versions").join("v22").join("installation");
+        let bin = installation.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let target = script(&installation, "agent86.js", "exit 0");
+        std::os::unix::fs::symlink(&target, bin.join("agent86")).unwrap();
+        let shells = root.join("fnm_multishells");
+        std::fs::create_dir_all(&shells).unwrap();
+        let per_shell = shells.join("1853_1797346059249");
+        std::os::unix::fs::symlink(&installation, &per_shell).unwrap();
+        let path = format!("{}:/usr/bin:/no/such/dir", per_shell.join("bin").display());
+        let env = Environment::from_pairs(&[("PATH", &path), ("HOME", "/home/u")]);
+
+        let cli = SystemCli::new(find_agent86(&env).unwrap(), env);
+        assert_eq!(cli.binary(), per_shell.join("bin").join("agent86"));
+        let install = cli.for_install();
+        // The directory is resolved; the launcher's own name is kept.
+        assert_eq!(install.binary(), bin.join("agent86"));
+        let resolved = install
+            .environment
+            .var("PATH")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let usr_bin = resolve_symlinks(Path::new("/usr/bin"));
+        assert_eq!(
+            resolved,
+            format!("{}:{}:/no/such/dir", bin.display(), usr_bin.display())
+        );
+        // Everything else is as it was.
+        assert_eq!(install.environment.var("HOME"), Some(OsStr::new("/home/u")));
     }
 }

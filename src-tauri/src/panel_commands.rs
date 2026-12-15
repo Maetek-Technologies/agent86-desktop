@@ -1,6 +1,6 @@
 //! Commands behind the memory and secrets panels and project trust. Thin, like commands.rs.
 
-use crate::cli::{self, Cli, SchedulerStatus, SystemCli};
+use crate::cli::{self, Cli, InstallOutcome, SchedulerStatus, SystemCli};
 use crate::jobs::{self, JobList};
 use crate::memory_panel::{self, MemoryEntry, MemoryKind, MemoryPage};
 use crate::secrets::SecretList;
@@ -65,7 +65,18 @@ pub async fn list_jobs() -> Result<JobList, String> {
 /// Remove a scheduled job (the panel asks first). A run under way finishes.
 #[tauri::command]
 pub async fn cancel_job(id: String) -> Result<(), String> {
-    blocking(move || jobs::cancel(&home()?, &id)).await
+    blocking(move || {
+        let cli = SystemCli::for_jobs().ok();
+        jobs::cancel(&home()?, &id, cli.as_ref().map(|cli| cli as &dyn Cli))
+    })
+    .await
+}
+
+/// Install (or repair) the CLI's per-user OS entry that fires jobs: `agent86 schedule
+/// install-service`, with the user's environment (see cli.rs). The panel asks first.
+#[tauri::command]
+pub async fn install_scheduler() -> Result<InstallOutcome, String> {
+    blocking(|| Ok(cli::install_service(&SystemCli::for_jobs()?.for_install()))).await
 }
 
 /// Whether scheduled jobs will fire: the CLI the user's environment runs, and its OS entry.

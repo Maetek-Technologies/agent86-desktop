@@ -11,6 +11,7 @@ import type {
   AppInfo,
   DesktopEvent,
   ImportPreview,
+  InstallOutcome,
   JobList,
   KeyStatus,
   MemoryEntry,
@@ -38,6 +39,7 @@ import type {
 export type {
   AppInfo,
   ImportPreview,
+  InstallOutcome,
   JobInfo,
   JobList,
   KeyStatus,
@@ -47,6 +49,7 @@ export type {
   MemoryPage,
   ProjectContent,
   ReloadedThread,
+  RunState,
   SchedulerStatus,
   SecretList,
   SessionList,
@@ -305,6 +308,14 @@ export function cancelJob(id: string): Promise<void> {
  */
 export function schedulerStatus(): Promise<SchedulerStatus> {
   return invoke<SchedulerStatus>("scheduler_status");
+}
+
+/**
+ * Install (or repair) the agent86 CLI's per-user OS entry that fires jobs, by running
+ * `agent86 schedule install-service` with the user's environment. Ask the user first.
+ */
+export function installScheduler(): Promise<InstallOutcome> {
+  return invoke<InstallOutcome>("install_scheduler");
 }
 
 /** The secrets a thread holds or its project remembers: names only. */

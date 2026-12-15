@@ -35,6 +35,8 @@ export function Sidebar({
   settingsOpen,
   onMemory,
   memoryOpen,
+  onJobs,
+  jobsOpen = false,
   update = null,
   onUpdate,
   onLogs,
@@ -58,6 +60,9 @@ export function Sidebar({
   settingsOpen: boolean;
   onMemory: () => void;
   memoryOpen: boolean;
+  /** The scheduled jobs panel. */
+  onJobs?: () => void;
+  jobsOpen?: boolean;
   /** A newer version the startup check found. */
   update?: UpdateInfo | null;
   onUpdate?: () => void;
@@ -181,6 +186,18 @@ export function Sidebar({
         >
           🧠 Memory
         </button>
+        {onJobs && (
+          <button
+            type="button"
+            onClick={onJobs}
+            aria-pressed={jobsOpen}
+            className={`w-full rounded px-2 py-1 text-left text-sm hover:bg-panel-2 ${
+              jobsOpen ? "bg-panel-2 text-text" : "text-muted"
+            }`}
+          >
+            ⏰ Jobs
+          </button>
+        )}
         <button
           type="button"
           onClick={onLogs}

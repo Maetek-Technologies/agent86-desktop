@@ -7,6 +7,7 @@
 //! jobs are on all come from the CLI's `~/.agent86/config.toml`. That file is read here with
 //! `toml`, as `cli_import.rs` reads it, and only for those few keys.
 
+use crate::cli::Cli;
 use crate::settings::Approval;
 use crate::unstable;
 use serde::{Deserialize, Serialize};
@@ -253,11 +254,15 @@ pub fn list(home: &Path) -> Result<JobList, String> {
     })
 }
 
-/// Remove job `id` from the store under `home`. A run already under way finishes, and its session
-/// is kept, as with `agent86 schedule cancel`.
-pub fn cancel(home: &Path, id: &str) -> Result<(), String> {
-    let cli = CliSchedule::under_home(home)?;
-    if unstable::cancel_job(&cli.store, id)? {
+/// Remove job `id`. A run already under way finishes, and its session is kept. With a CLI that
+/// has scheduled jobs, through `agent86 schedule cancel`, so the CLI's run log and trace record
+/// it; without one, straight from the store under `home`, under its lock.
+pub fn cancel(home: &Path, id: &str, cli: Option<&dyn Cli>) -> Result<(), String> {
+    if let Some(cli) = cli {
+        return crate::cli::cancel_job(cli, id);
+    }
+    let settings = CliSchedule::under_home(home)?;
+    if unstable::cancel_job(&settings.store, id)? {
         Ok(())
     } else {
         Err(format!("There is no scheduled job {id}."))
@@ -382,7 +387,7 @@ mod tests {
         ));
         let home = home_with(Some(&store), None);
 
-        cancel(home.path(), "job-00000001").unwrap();
+        cancel(home.path(), "job-00000001", None).unwrap();
         let ids: Vec<String> = list(home.path())
             .unwrap()
             .jobs
@@ -390,8 +395,44 @@ mod tests {
             .map(|job| job.id)
             .collect();
         assert_eq!(ids, ["job-00000002"]);
-        let error = cancel(home.path(), "job-00000001").unwrap_err();
+        let error = cancel(home.path(), "job-00000001", None).unwrap_err();
         assert!(error.contains("no scheduled job job-00000001"), "{error}");
+    }
+
+    #[test]
+    fn with_a_cli_a_job_is_cancelled_through_it() {
+        struct Recorder(std::sync::Mutex<Vec<String>>, bool);
+        impl Cli for Recorder {
+            fn binary(&self) -> &Path {
+                Path::new("agent86")
+            }
+            fn run(
+                &self,
+                args: &[&str],
+                _: std::time::Duration,
+            ) -> Result<crate::cli::CliOutput, String> {
+                self.0.lock().unwrap().push(args.join(" "));
+                Ok(crate::cli::CliOutput::for_test(
+                    self.1,
+                    "",
+                    if self.1 {
+                        "cancelled job-1"
+                    } else {
+                        "error: no scheduled job job-1"
+                    },
+                ))
+            }
+        }
+        // No store at all: the CLI is asked, not the file.
+        let home = home_with(None, None);
+        let cli = Recorder(std::sync::Mutex::new(Vec::new()), true);
+        cancel(home.path(), "job-1", Some(&cli)).unwrap();
+        assert_eq!(*cli.0.lock().unwrap(), ["schedule cancel job-1"]);
+        assert!(!home.path().join(".agent86").join("schedule.json").exists());
+
+        let failing = Recorder(std::sync::Mutex::new(Vec::new()), false);
+        let error = cancel(home.path(), "job-1", Some(&failing)).unwrap_err();
+        assert!(error.contains("no scheduled job"), "{error}");
     }
 
     /// A store this build must not write: listing and cancelling fail, and the file is left as
@@ -401,7 +442,7 @@ mod tests {
         let file = home.path().join(".agent86").join("schedule.json");
         let error = list(home.path()).unwrap_err();
         assert!(error.contains(expect), "{error}");
-        let error = cancel(home.path(), "job-00000001").unwrap_err();
+        let error = cancel(home.path(), "job-00000001", None).unwrap_err();
         assert!(error.contains(expect), "{error}");
         assert_eq!(std::fs::read_to_string(file).unwrap(), store);
     }

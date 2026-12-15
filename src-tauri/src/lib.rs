@@ -161,6 +161,7 @@ pub fn run() {
             panel_commands::list_jobs,
             panel_commands::cancel_job,
             panel_commands::scheduler_status,
+            panel_commands::install_scheduler,
             panel_commands::list_secrets,
             panel_commands::set_secret,
             panel_commands::forget_secret,
