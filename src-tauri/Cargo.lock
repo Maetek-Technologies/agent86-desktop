@@ -21,9 +21,9 @@ dependencies = [
 
 [[package]]
 name = "agent86-core"
-version = "1.4.1"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8487a055051a5f6667a9d2befb93d46b3410166b73d2a1c7f2cf1c45041dd8b6"
+checksum = "93e8eae81e50945ba0e872bfeb01c7a1a0d9431156ff7d1d8906f52591c1ac82"
 dependencies = [
  "agent86-ui",
  "apple-native-keyring-store",
@@ -84,9 +84,9 @@ dependencies = [
 
 [[package]]
 name = "agent86-ui"
-version = "1.4.1"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c8aa2e7fb234b00a1a69737870bfaabcf4e449531eda683b325e94b71a872ad"
+checksum = "a8987b1c5be53b0b3fa8c5699ef557fddaad96d0e844b81e85738039bda07e31"
 dependencies = [
  "fancy-regex 0.20.2",
  "jiff 1.0.1",
