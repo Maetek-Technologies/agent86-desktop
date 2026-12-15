@@ -1,5 +1,6 @@
 //! Commands behind the memory and secrets panels and project trust. Thin, like commands.rs.
 
+use crate::jobs::{self, JobList};
 use crate::memory_panel::{self, MemoryEntry, MemoryKind, MemoryPage};
 use crate::secrets::SecretList;
 use crate::sessions::Sessions;
@@ -52,6 +53,22 @@ pub async fn pin_memory(
 #[tauri::command]
 pub async fn forget_memory(app: tauri::AppHandle, kind: MemoryKind, id: i64) -> Result<(), String> {
     blocking(move || memory_panel::forget(&memory(&app)?, kind, id)).await
+}
+
+/// The agent86 CLI's scheduled jobs, each with the model a run will use.
+#[tauri::command]
+pub async fn list_jobs() -> Result<JobList, String> {
+    blocking(|| jobs::list(&home()?)).await
+}
+
+/// Remove a scheduled job (the panel asks first). A run under way finishes.
+#[tauri::command]
+pub async fn cancel_job(id: String) -> Result<(), String> {
+    blocking(move || jobs::cancel(&home()?, &id)).await
+}
+
+fn home() -> Result<PathBuf, String> {
+    crate::settings::home_dir().ok_or_else(|| "There is no home directory.".to_owned())
 }
 
 /// The secrets thread `thread_id` holds or its project remembers: names only.
