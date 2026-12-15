@@ -64,7 +64,8 @@ impl Environment {
             .map(|(_, value)| value.as_os_str())
     }
 
-    #[cfg(test)]
+    /// Only the Unix tests build environments by hand.
+    #[cfg(all(test, unix))]
     pub fn from_pairs(pairs: &[(&str, &str)]) -> Self {
         Self(
             pairs
