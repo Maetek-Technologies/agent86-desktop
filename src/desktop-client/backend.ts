@@ -11,6 +11,7 @@ import type {
   AppInfo,
   DesktopEvent,
   ImportPreview,
+  JobList,
   KeyStatus,
   MemoryEntry,
   MemoryKind,
@@ -36,6 +37,8 @@ import type {
 export type {
   AppInfo,
   ImportPreview,
+  JobInfo,
+  JobList,
   KeyStatus,
   ModelInfo,
   OpenedThread,
@@ -282,6 +285,16 @@ export function pinMemory(kind: MemoryKind, id: number, pinned: boolean): Promis
 /** Delete a fact or episode for good. */
 export function forgetMemory(kind: MemoryKind, id: number): Promise<void> {
   return invoke("forget_memory", { kind, id });
+}
+
+/** The agent86 CLI's scheduled jobs, each with the model a run will use. */
+export function listJobs(): Promise<JobList> {
+  return invoke<JobList>("list_jobs");
+}
+
+/** Remove a scheduled job (ask the user first). A run already under way finishes. */
+export function cancelJob(id: string): Promise<void> {
+  return invoke("cancel_job", { id });
 }
 
 /** The secrets a thread holds or its project remembers: names only. */

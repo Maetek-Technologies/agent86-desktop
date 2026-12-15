@@ -20,6 +20,8 @@
 //!   prompt, which the app extends with what it can show (links to written documents).
 //! - A provider's model list (the thread's model menu), from agent86's catalog, which knows each
 //!   provider's models endpoint and answer shape, as the CLI's `/model` does.
+//! - The CLI's scheduled jobs (jobs.rs): the store through `Scheduler`, under its lock, a
+//!   schedule described as agent86 describes it, and a specialist's model found as a run finds it.
 //!
 //! The M1 stopgap that read the CLI's config.toml through agent86-core's loader is gone: the app
 //! has its own settings (settings.rs) and imports the CLI's file itself (cli_import.rs).
@@ -539,6 +541,112 @@ pub fn system_prompt() -> String {
         "{}\n\n{DESKTOP_NOTE}",
         agent86_core::prompt::BASE_IDENTITY.trim()
     )
+}
+
+// ---- Scheduled jobs (agent86 1.5.0) --------------------------------------------------------
+//
+// The CLI's job store is read and changed only through `Scheduler`, whose changes take the
+// store's OS lock and which never writes over a store it cannot read or that a newer agent86
+// wrote. agent86#231 asks for it in `sdk`.
+
+/// What jobs take from agent86's built-in configuration, for a CLI file that leaves it out.
+pub struct ScheduleDefaults {
+    /// `[schedule] path`, with `~` for the home directory.
+    pub store_path: String,
+    pub enabled: bool,
+    pub model_default: String,
+}
+
+pub fn schedule_defaults() -> ScheduleDefaults {
+    let config = builtin_config();
+    ScheduleDefaults {
+        store_path: config.schedule.path,
+        enabled: config.schedule.enabled,
+        model_default: config.model.default,
+    }
+}
+
+/// Every job in the store at `file`, in the order they were added. A missing file is no jobs.
+pub fn stored_jobs(file: &Path) -> Result<Vec<crate::jobs::StoredJob>, String> {
+    agent86_core::schedule::Scheduler::at(file.to_owned())
+        .load()
+        .map(|jobs| jobs.into_iter().map(stored_job).collect())
+        .map_err(|error| error.to_string())
+}
+
+/// Remove job `id` from the store at `file`, under its lock; whether there was one.
+pub fn cancel_job(file: &Path, id: &str) -> Result<bool, String> {
+    agent86_core::schedule::Scheduler::at(file.to_owned())
+        .remove(id)
+        .map(|job| job.is_some())
+        .map_err(|error| error.to_string())
+}
+
+/// The model specialist `name` names, found as a run finds it (the user's definitions, then the
+/// workspace's); `None` when there is no such specialist or it names none.
+pub fn specialist_model(workspace: &Path, home: &Path, name: &str) -> Option<String> {
+    agent86_core::agents_def::discover(workspace, Some(home))
+        .get(name)
+        .and_then(|specialty| specialty.model.clone())
+}
+
+fn stored_job(job: agent86_core::schedule::Job) -> crate::jobs::StoredJob {
+    use agent86_core::schedule::CreatedBy;
+    use agent86_core::types::ApprovalMode;
+    // The store is a file a shell can edit: text from it is shown, never obeyed.
+    let shown = |text: &str| agent86_core::escape::show_controls(text);
+    crate::jobs::StoredJob {
+        task: shown(&job.task),
+        schedule: shown(&agent86_core::tools::schedule::describe_schedule(
+            &job.schedule,
+        )),
+        workspace: job.workspace,
+        approval: match job.approval {
+            ApprovalMode::Ask => crate::settings::Approval::Ask,
+            ApprovalMode::Auto => crate::settings::Approval::Auto,
+            ApprovalMode::Deny => crate::settings::Approval::Deny,
+        },
+        model: job.model,
+        agent: job.agent,
+        tools: job.tools,
+        enabled: job.enabled,
+        next_fire: job.next_fire.map(|at| seconds(at.as_millisecond())),
+        created_at: seconds(job.created_at.as_millisecond()),
+        created_in: match job.created_by {
+            CreatedBy::Model { session_id } => Some(session_id),
+            CreatedBy::User => None,
+        },
+        run_count: job.run_count,
+        last_run: job.last_run.map(|run| crate::jobs::LastRun {
+            status: run_state(run.status),
+            session_id: run.session_id,
+            started_at: seconds(run.started_at.as_millisecond()),
+            ended_at: run.ended_at.map(|at| seconds(at.as_millisecond())),
+            cost_usd: run.cost_usd,
+            output: run.output.as_deref().map(shown),
+        }),
+        id: job.id,
+    }
+}
+
+fn run_state(status: agent86_core::schedule::RunStatus) -> crate::jobs::RunState {
+    use crate::jobs::RunState;
+    use agent86_core::schedule::RunStatus;
+    match status {
+        RunStatus::Running => RunState::Running,
+        RunStatus::Ok => RunState::Ok,
+        RunStatus::Failed => RunState::Failed,
+        RunStatus::Stopped => RunState::Stopped,
+        RunStatus::Parked => RunState::Parked,
+        RunStatus::Expired => RunState::Expired,
+        RunStatus::Interrupted => RunState::Interrupted,
+        RunStatus::Missed => RunState::Missed,
+    }
+}
+
+/// Milliseconds since the Unix epoch as seconds, as the UI takes times.
+fn seconds(millis: i64) -> f64 {
+    millis as f64 / 1000.0
 }
 
 #[cfg(test)]

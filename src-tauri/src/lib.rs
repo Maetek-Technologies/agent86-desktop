@@ -4,6 +4,7 @@ mod commands;
 mod desktop;
 mod elevation;
 mod file_actions;
+mod jobs;
 mod keys;
 mod logs;
 mod memory_panel;
@@ -156,6 +157,8 @@ pub fn run() {
             panel_commands::list_memory,
             panel_commands::pin_memory,
             panel_commands::forget_memory,
+            panel_commands::list_jobs,
+            panel_commands::cancel_job,
             panel_commands::list_secrets,
             panel_commands::set_secret,
             panel_commands::forget_secret,
