@@ -2,6 +2,7 @@
 import type { Approval } from "./Approval";
 import type { Capabilities } from "./Capabilities";
 import type { HistoryItem } from "./HistoryItem";
+import type { JobRun } from "./JobRun";
 import type { ProjectStatus } from "./ProjectStatus";
 
 export type OpenedThread = { threadId: string, 
@@ -51,4 +52,9 @@ project: ProjectStatus | null,
 /**
  * What else to know about how the thread was set up.
  */
-notes: Array<string>, };
+notes: Array<string>, 
+/**
+ * The scheduled job whose last run this session is, if any. While it is read-only, the
+ * thread refuses turns (jobs.rs, `refuse_held_run`).
+ */
+jobRun: JobRun | null, };

@@ -34,6 +34,8 @@ pub struct SessionSummary {
     pub updated_at: f64,
     /// The folder it ran in, when known.
     pub workspace: Option<String>,
+    /// The scheduled job whose last run this session is, if any.
+    pub job_run: Option<crate::jobs::JobRun>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -120,12 +122,18 @@ impl Sessions {
         };
         let own = self.own_workspaces();
         let acp = acp_session_workspaces();
+        // A store that cannot be read marks nothing; the jobs panel says why.
+        let mut runs = home_dir()
+            .and_then(|home| crate::jobs::runs_by_session(&home).ok())
+            .unwrap_or_default();
         let sessions = recent
             .into_iter()
             .map(|session| {
+                let job_run = runs.remove(&session.session_id);
                 let workspace = own
                     .get(&session.session_id)
                     .or_else(|| acp.get(&session.session_id))
+                    .or(job_run.as_ref().map(|run| &run.workspace))
                     .filter(|folder| Path::new(folder).is_dir())
                     .cloned();
                 SessionSummary {
@@ -133,6 +141,7 @@ impl Sessions {
                     title: session.title,
                     updated_at: session.updated_at,
                     workspace,
+                    job_run,
                 }
             })
             .collect();

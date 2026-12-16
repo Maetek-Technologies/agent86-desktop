@@ -14,6 +14,7 @@ import type {
   ImportPreview,
   InstallOutcome,
   JobList,
+  JobRun,
   KeyStatus,
   MemoryEntry,
   MemoryKind,
@@ -45,6 +46,7 @@ export type {
   InstallOutcome,
   JobInfo,
   JobList,
+  JobRun,
   KeyStatus,
   ModelInfo,
   OpenedThread,
@@ -300,6 +302,14 @@ export function forgetMemory(kind: MemoryKind, id: number): Promise<void> {
 /** The agent86 CLI's scheduled jobs, each with the model a run will use. */
 export function listJobs(): Promise<JobList> {
   return invoke<JobList>("list_jobs");
+}
+
+/**
+ * The scheduled job whose last run session `sessionId` is, as the job store says now; `null` for
+ * any other session. A read-only job-run thread asks again after its run is continued.
+ */
+export function jobRun(sessionId: string): Promise<JobRun | null> {
+  return invoke<JobRun | null>("job_run", { sessionId });
 }
 
 /** Remove a scheduled job (ask the user first). A run already under way finishes. */

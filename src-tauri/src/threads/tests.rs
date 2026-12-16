@@ -855,6 +855,93 @@ fn the_manager_refuses_a_session_open_twice_and_too_many_threads() {
     assert!(open(None).is_ok());
 }
 
+#[test]
+fn the_guard_refuses_a_turn_in_a_held_session_and_lets_others_run() {
+    use super::manager::{ThreadManager, TurnRequest};
+    let dir = tempfile::tempdir().unwrap();
+    let held = Arc::new(Mutex::new(String::new()));
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let guard_held = held.clone();
+    let guard_asked = asked.clone();
+    let threads = ThreadManager::with_guard(Arc::new(move |session: &str| {
+        guard_asked.lock().unwrap().push(session.to_owned());
+        if *guard_held.lock().unwrap() == session {
+            Err("read-only: a job's run".to_owned())
+        } else {
+            Ok(())
+        }
+    }));
+    let calls = Arc::new(Mutex::new(0usize));
+    let open = || {
+        let provider: Arc<dyn Provider> = Scripted::new(vec![Reply::Text("ok")]);
+        let workspace = dir.path().to_owned();
+        threads
+            .open(
+                Box::new(move || {
+                    Ok(Agent::builder()
+                        .provider(provider)
+                        .workspace(workspace)
+                        .builtins(Builtins::ReadOnly))
+                }),
+                {
+                    let calls = calls.clone();
+                    Arc::new(move |event| {
+                        if matches!(event, DesktopEvent::TurnEnded { .. }) {
+                            *calls.lock().unwrap() += 1;
+                        }
+                    })
+                },
+                dir.path().to_owned(),
+                0,
+                None,
+                ThreadOptions::default(),
+            )
+            .unwrap()
+    };
+    let job_run = open();
+    let mine = open();
+    *held.lock().unwrap() = job_run.session_id.clone();
+    let goal = || TurnRequest::Goal {
+        text: "hello".into(),
+        mentions: Vec::new(),
+    };
+
+    let refused = threads.prompt(&job_run.id, goal()).unwrap_err();
+    assert_eq!(refused, "read-only: a job's run");
+    let refused = threads
+        .ui_action(&job_run.id, submit("form", "Ada"))
+        .unwrap_err();
+    assert_eq!(refused, "read-only: a job's run");
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [job_run.session_id.clone(), job_run.session_id.clone()]
+    );
+
+    threads.prompt(&mine.id, goal()).unwrap();
+    // The run ends (or the job runs again): the session opens up...
+    held.lock().unwrap().clear();
+    threads.prompt(&job_run.id, goal()).unwrap();
+    // ...but not in a thread frozen when it was opened on the unfinished run.
+    threads
+        .freeze(&mine.id, "frozen: reopen it".into())
+        .unwrap();
+    assert_eq!(
+        threads.prompt(&mine.id, goal()).unwrap_err(),
+        "frozen: reopen it"
+    );
+    assert_eq!(
+        threads
+            .ui_action(&mine.id, submit("form", "Ada"))
+            .unwrap_err(),
+        "frozen: reopen it"
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while *calls.lock().unwrap() < 2 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(*calls.lock().unwrap(), 2, "only the two allowed turns ran");
+}
+
 /// A provider that also counts the messages each request carried, to see a conversation survive.
 struct Counting {
     inner: Arc<Scripted>,

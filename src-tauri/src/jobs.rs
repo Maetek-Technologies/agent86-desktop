@@ -11,6 +11,7 @@ use crate::cli::Cli;
 use crate::settings::Approval;
 use crate::unstable;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
@@ -32,6 +33,22 @@ pub enum RunState {
     Interrupted,
     /// A one-shot that fired too late, and was not run.
     Missed,
+}
+
+impl RunState {
+    /// The status as agent86 writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Ok => "ok",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+            Self::Parked => "parked",
+            Self::Expired => "expired",
+            Self::Interrupted => "interrupted",
+            Self::Missed => "missed",
+        }
+    }
 }
 
 /// Where a job's model comes from, in the order a run tries them.
@@ -252,6 +269,83 @@ pub fn list(home: &Path) -> Result<JobList, String> {
         store: cli.store.display().to_string(),
         enabled: cli.enabled,
     })
+}
+
+/// A session that is a scheduled job's last run.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct JobRun {
+    pub job_id: String,
+    pub status: RunState,
+    /// The app adds nothing to the session while this is true: see [`is_read_only`].
+    pub read_only: bool,
+    /// A parked run's question.
+    pub question: Option<String>,
+    /// The job's workspace, where the run was jailed.
+    pub workspace: String,
+}
+
+/// Whether a job's last run in `status` keeps its session read-only in the app. `agent86
+/// schedule continue` takes such a run up from its last saved step, under the job's own setup,
+/// and updates the job's record; a turn the app ran in the session would do none of that, so a
+/// parked job would stay held for up to 72 hours, and the next continue would start from a
+/// session the app had changed (agent86#227). Finished runs (ok, expired, missed) are ordinary
+/// sessions.
+pub fn is_read_only(status: RunState) -> bool {
+    matches!(
+        status,
+        RunState::Running
+            | RunState::Parked
+            | RunState::Interrupted
+            | RunState::Stopped
+            | RunState::Failed
+    )
+}
+
+/// Each job's last run in the CLI's store under `home`, by its session id.
+pub fn runs_by_session(home: &Path) -> Result<HashMap<String, JobRun>, String> {
+    let cli = CliSchedule::under_home(home)?;
+    Ok(unstable::stored_jobs(&cli.store)?
+        .into_iter()
+        .filter_map(|job| {
+            let run = job.last_run?;
+            let session = run.session_id?;
+            let mark = JobRun {
+                job_id: job.id,
+                status: run.status,
+                read_only: is_read_only(run.status),
+                question: (run.status == RunState::Parked)
+                    .then_some(run.output)
+                    .flatten(),
+                workspace: job.workspace.display().to_string(),
+            };
+            Some((session, mark))
+        })
+        .collect())
+}
+
+/// The job run session `session_id` is, if it is one. A store that cannot be read marks
+/// nothing: the CLI cannot run jobs from it either.
+pub fn run_for_session(home: &Path, session_id: &str) -> Option<JobRun> {
+    runs_by_session(home).ok()?.remove(session_id)
+}
+
+/// Refuse a turn in session `session_id` while it is a job's run that is not finished (see
+/// [`is_read_only`]). The store is read each time, so the session opens up as soon as the run
+/// ends, or the job runs again.
+pub fn refuse_held_run(home: &Path, session_id: &str) -> Result<(), String> {
+    match run_for_session(home, session_id) {
+        Some(run) if run.read_only => Err(format!(
+            "This session is scheduled job {}'s run, which is {}. It is read-only in the app \
+             until that run is continued with `agent86 schedule continue {}` (Continue), so the \
+             job's record stays right.",
+            run.job_id,
+            run.status.as_str(),
+            run.job_id
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Remove job `id`. A run already under way finishes, and its session is kept. With a CLI that
@@ -541,5 +635,92 @@ mod tests {
         let home = home_with(None, Some("[schedule\n"));
         let error = list(home.path()).unwrap_err();
         assert!(error.contains("config.toml"), "{error}");
+    }
+
+    fn run_json(status: &str, session: &str, output: &str) -> String {
+        format!(
+            r#", "last_run": {{"status": "{status}", "session_id": "{session}",
+                "started_at": "2026-12-15T09:00:00Z", "ended_at": "2026-12-15T09:01:30Z",
+                "output": "{output}"}}"#
+        )
+    }
+
+    #[test]
+    fn each_jobs_last_run_marks_its_session_and_only_unfinished_runs_are_read_only() {
+        let workspace = tempfile::tempdir().unwrap();
+        let statuses = [
+            ("running", true),
+            ("parked", true),
+            ("interrupted", true),
+            ("stopped", true),
+            ("failed", true),
+            ("ok", false),
+            ("expired", false),
+            ("missed", false),
+        ];
+        let jobs: Vec<String> = statuses
+            .iter()
+            .enumerate()
+            .map(|(n, (status, _))| {
+                job_json(
+                    &format!("job-{n}"),
+                    workspace.path(),
+                    &run_json(
+                        status,
+                        &format!("s-{status}"),
+                        "Allow write_file on notes.md?",
+                    ),
+                )
+            })
+            .chain([job_json("job-never", workspace.path(), "")])
+            .collect();
+        let home = home_with(Some(&store_text(&jobs.join(","))), None);
+        let runs = runs_by_session(home.path()).unwrap();
+        assert_eq!(runs.len(), statuses.len());
+        for (n, (status, read_only)) in statuses.iter().enumerate() {
+            let run = &runs[&format!("s-{status}")];
+            assert_eq!(run.job_id, format!("job-{n}"));
+            assert_eq!(run.status.as_str(), *status);
+            assert_eq!(run.read_only, *read_only, "{status}");
+            assert_eq!(run.workspace, workspace.path().display().to_string());
+            assert_eq!(
+                run.question.is_some(),
+                *status == "parked",
+                "only a parked run has a question: {status}"
+            );
+            assert_eq!(
+                refuse_held_run(home.path(), &format!("s-{status}")).is_err(),
+                *read_only
+            );
+        }
+        let refused = refuse_held_run(home.path(), "s-parked").unwrap_err();
+        assert!(refused.contains("job-1"), "{refused}");
+        assert!(
+            refused.contains("agent86 schedule continue job-1"),
+            "{refused}"
+        );
+        assert_eq!(
+            runs["s-parked"].question.as_deref(),
+            Some("Allow write_file on notes.md?")
+        );
+    }
+
+    #[test]
+    fn other_sessions_and_unreadable_stores_are_not_held() {
+        let workspace = tempfile::tempdir().unwrap();
+        let store = store_text(&job_json(
+            "job-1",
+            workspace.path(),
+            &run_json("parked", "s-run", "Allow?"),
+        ));
+        let home = home_with(Some(&store), None);
+        assert!(refuse_held_run(home.path(), "s-mine").is_ok());
+        assert_eq!(run_for_session(home.path(), "s-mine"), None);
+
+        let none = home_with(None, None);
+        assert!(refuse_held_run(none.path(), "s-run").is_ok());
+        let broken = home_with(Some("{not json"), None);
+        assert!(refuse_held_run(broken.path(), "s-run").is_ok());
+        assert!(runs_by_session(broken.path()).is_err());
     }
 }

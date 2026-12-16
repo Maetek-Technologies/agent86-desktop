@@ -19,6 +19,7 @@ import { TrustBanner, TrustDialog } from "../trust/TrustDialog.tsx";
 import { PermissionPanel } from "../tools/PermissionPanel.tsx";
 import { AskUserCard } from "./AskUserCard.tsx";
 import { LimitPanel } from "./LimitPanel.tsx";
+import { JobRunBanner } from "./JobRunBanner.tsx";
 import { PromptInput } from "./PromptInput.tsx";
 import { ContextMeter, TurnSummaryLine } from "./Spend.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -209,16 +210,20 @@ export function ThreadView({
             </div>
           </div>
         )}
-        <PromptInput
-          workspace={thread.workspace}
-          running={state.running}
-          cancelling={state.cancelling}
-          commands={commands}
-          findFiles={findFiles}
-          onSend={onSend}
-          onStop={onStop}
-          questionOpen={question !== undefined}
-        />
+        {thread.jobRun?.readOnly ? (
+          <JobRunBanner run={thread.jobRun} sessionId={thread.sessionId} />
+        ) : (
+          <PromptInput
+            workspace={thread.workspace}
+            running={state.running}
+            cancelling={state.cancelling}
+            commands={commands}
+            findFiles={findFiles}
+            onSend={onSend}
+            onStop={onStop}
+            questionOpen={question !== undefined}
+          />
+        )}
         {question?.kind === "secret" && (
           <SecretPrompt
             key={question.qid}

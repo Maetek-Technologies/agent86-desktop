@@ -19,6 +19,7 @@ function opened(threadId: string, history: OpenedThread["history"] = []): Opened
     memoryNote: null,
     project: null,
     notes: [],
+    jobRun: null,
   };
 }
 

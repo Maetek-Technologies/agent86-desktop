@@ -137,6 +137,20 @@ export function Sidebar({
                       </span>
                     )}
                     <span className="truncate">{title}</span>
+                    {session.jobRun && (
+                      <span
+                        className={`shrink-0 rounded px-1 text-xs ${
+                          session.jobRun.status === "parked"
+                            ? "bg-warn/20 text-warn"
+                            : "bg-panel-2 text-muted"
+                        }`}
+                        title={`The last run of scheduled job ${session.jobRun.jobId} (${session.jobRun.status})${
+                          session.jobRun.readOnly ? ": read-only until it is continued" : ""
+                        }`}
+                      >
+                        {session.jobRun.status === "parked" ? "⏰ waiting" : "⏰ job"}
+                      </span>
+                    )}
                   </span>
                   <span className="flex gap-2 text-xs text-muted">
                     <span className="truncate">
