@@ -1,7 +1,9 @@
 //! Commands behind the memory and secrets panels and project trust. Thin, like commands.rs.
 
 use crate::cli::{self, Cli, InstallOutcome, RunNowOutcome, SchedulerStatus, SystemCli};
+use crate::desktop;
 use crate::jobs::{self, JobList};
+use crate::jobs_seen::JobsSince;
 use crate::memory_panel::{self, MemoryEntry, MemoryKind, MemoryPage};
 use crate::secrets::SecretList;
 use crate::sessions::Sessions;
@@ -71,6 +73,20 @@ pub async fn cancel_job(id: String) -> Result<(), String> {
         jobs::cancel(&home()?, &id, cli.as_ref().map(|cli| cli as &dyn Cli))
     })
     .await
+}
+
+/// What the scheduled jobs did since the user last looked (new jobs, runs ended, runs waiting
+/// for approval), for the Jobs badge; the tray's line is brought up to date too.
+#[tauri::command]
+pub async fn jobs_since(app: tauri::AppHandle) -> Result<JobsSince, String> {
+    blocking(move || Ok(desktop::refresh_jobs(&app))).await
+}
+
+/// The user is looking at the jobs (the panel opened or closed): what they have seen moves up to
+/// now. Returns what is left (runs still waiting for approval).
+#[tauri::command]
+pub async fn mark_jobs_seen(app: tauri::AppHandle) -> Result<JobsSince, String> {
+    blocking(move || Ok(desktop::refresh_jobs_with(&app, true))).await
 }
 
 /// Run a scheduled job once, now, through the CLI (`agent86 schedule run`), and wait for it to

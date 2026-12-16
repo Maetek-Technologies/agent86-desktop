@@ -36,6 +36,7 @@ export function Sidebar({
   onMemory,
   memoryOpen,
   onJobs,
+  jobsBadge = 0,
   jobsOpen = false,
   update = null,
   onUpdate,
@@ -63,6 +64,8 @@ export function Sidebar({
   /** The scheduled jobs panel. */
   onJobs?: () => void;
   jobsOpen?: boolean;
+  /** How many jobs have news since the user last looked (new, ended, or waiting). */
+  jobsBadge?: number;
   /** A newer version the startup check found. */
   update?: UpdateInfo | null;
   onUpdate?: () => void;
@@ -210,6 +213,14 @@ export function Sidebar({
             }`}
           >
             ⏰ Jobs
+            {jobsBadge > 0 && (
+              <span
+                aria-label={`${jobsBadge} ${jobsBadge === 1 ? "job" : "jobs"} to look at`}
+                className="ml-1.5 rounded-full bg-warn/25 px-1.5 text-xs text-warn"
+              >
+                {jobsBadge}
+              </span>
+            )}
           </button>
         )}
         <button

@@ -6,6 +6,7 @@ mod desktop;
 mod elevation;
 mod file_actions;
 mod jobs;
+mod jobs_seen;
 mod keys;
 mod logs;
 mod memory_panel;
@@ -123,7 +124,13 @@ pub fn run() {
             app.manage(store);
             app.manage(sessions::Sessions::new(config_dir.as_deref()));
             app.manage(trust::TrustStore::open(config_dir.as_deref()));
+            // What the user has seen of the scheduled jobs: the app's own record, never the CLI's.
+            let data_dir = config_override
+                .clone()
+                .or_else(|| app.path().app_data_dir().ok());
+            app.manage(jobs_seen::SeenStore::new(data_dir.as_deref()));
             desktop::apply_ui(app.handle(), &ui);
+            desktop::keep_jobs_fresh(app.handle());
             desktop::listen_for_notification_clicks(app.handle());
             Ok(())
         })
@@ -168,6 +175,8 @@ pub fn run() {
             panel_commands::forget_memory,
             panel_commands::list_jobs,
             panel_commands::cancel_job,
+            panel_commands::jobs_since,
+            panel_commands::mark_jobs_seen,
             panel_commands::run_job,
             panel_commands::continue_job,
             panel_commands::scheduler_status,

@@ -1,5 +1,6 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { App } from "./App.tsx";
 import type { ProviderSettings, Settings } from "./desktop-client/events.ts";
@@ -150,7 +151,12 @@ function settingsState(settings: Settings | null, cliConfig: string | null = nul
   };
 }
 
-function backend(extra: (cmd: string, args: Record<string, unknown>) => unknown = () => undefined) {
+const NOTHING_NEW = { newJobs: 0, ended: 0, notOk: 0, parked: 0, jobs: 0 };
+
+function backend(
+  extra: (cmd: string, args: Record<string, unknown>) => unknown = () => undefined,
+  options?: { shouldMockEvents: boolean },
+) {
   const calls: Call[] = [];
   let threads = 0;
   mockIPC((cmd, args) => {
@@ -179,10 +185,13 @@ function backend(extra: (cmd: string, args: Record<string, unknown>) => unknown 
       case "prompt":
       case "close_thread":
         return null;
+      case "jobs_since":
+      case "mark_jobs_seen":
+        return NOTHING_NEW;
       default:
         throw new Error(`unexpected command ${cmd}`);
     }
-  });
+  }, options);
   return calls;
 }
 
@@ -928,6 +937,56 @@ test("jobs: a job's unfinished run is marked and opens read-only, with its quest
   fireEvent.click(within(list).getByText("Weekly digest"));
   expect(await screen.findByLabelText("Prompt")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Job run" })).toBeNull();
+});
+
+test("jobs: a badge counts what happened since the last look; the panel and the tray clear it", async () => {
+  let news = { newJobs: 1, ended: 2, notOk: 1, parked: 1, jobs: 3 };
+  const calls = backend(
+    (cmd) => {
+      if (cmd === "jobs_since") return news;
+      if (cmd === "mark_jobs_seen") {
+        // Looking clears all but the run still waiting for approval.
+        news = { newJobs: 0, ended: 0, notOk: 0, parked: 1, jobs: 1 };
+        return news;
+      }
+      if (cmd === "list_jobs")
+        return { jobs: [], store: "/home/u/.agent86/schedule.json", enabled: true };
+      if (cmd === "scheduler_status")
+        return {
+          cli: null,
+          cliVersion: null,
+          cliSupportsJobs: false,
+          service: "notChecked",
+          entryBinary: null,
+          entryBinaryExists: null,
+          detail: null,
+        };
+      return undefined;
+    },
+    { shouldMockEvents: true },
+  );
+  render(<App />);
+  expect(await screen.findByLabelText("3 jobs to look at")).toBeTruthy();
+  const reads = () => calls.filter((c) => c.cmd === "jobs_since").length;
+  const before = reads();
+
+  // The window coming forward reads the store again.
+  fireEvent.focus(window);
+  await waitFor(() => expect(reads()).toBe(before + 1));
+
+  fireEvent.click(screen.getByRole("button", { name: /Jobs/ }));
+  expect(await screen.findByLabelText("1 job to look at")).toBeTruthy();
+  expect(calls.filter((c) => c.cmd === "mark_jobs_seen")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Close scheduled jobs" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("complementary", { name: "Scheduled jobs" })).toBeNull(),
+  );
+  // Closing it is looking too.
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "mark_jobs_seen")).toHaveLength(2));
+
+  // The tray's jobs line opens the panel.
+  await emit("open-jobs");
+  expect(await screen.findByRole("complementary", { name: "Scheduled jobs" })).toBeTruthy();
 });
 
 test("memory: lists facts, pins one, and forgets one after confirming", async () => {

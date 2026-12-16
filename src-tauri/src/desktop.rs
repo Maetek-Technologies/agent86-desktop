@@ -1,7 +1,8 @@
 //! What makes the app feel native (docs/PROJECT_PLAN.md §3.3): the window's theme, an optional
-//! tray icon with the turns running, and notifications that bring the app forward on the tab
-//! that asked. All of it is driven from Rust; the webview gets no plugin permissions for it.
+//! tray icon with the turns running and what the scheduled jobs did since the user last looked,
+//! and notifications that bring the app forward on the tab that asked. All of it is driven from Rust; the webview gets no plugin permissions for it.
 
+use crate::jobs_seen::{self, JobsSince, SeenStore};
 use crate::settings::{Theme, UiSettings};
 use crate::threads::ThreadManager;
 use std::collections::HashMap;
@@ -19,11 +20,19 @@ const TRAY_ID: &str = "agent86";
 /// is the tab's key.
 pub const ACTIVATE_TAB_EVENT: &str = "activate-tab";
 
+/// The event the webview hears when the tray's jobs line is clicked: open the jobs panel.
+pub const OPEN_JOBS_EVENT: &str = "open-jobs";
+
+/// How often the tray's jobs line is brought up to date while the tray is shown.
+const JOBS_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// The app-wide state this module keeps.
 #[derive(Default)]
 pub struct Desktop {
     /// The tray menu's first line, which says what is running; set while the tray is shown.
     tray_status: Mutex<Option<MenuItem<Wry>>>,
+    /// The tray menu's jobs line; set while the tray is shown.
+    tray_jobs: Mutex<Option<MenuItem<Wry>>>,
     next_notification: AtomicI32,
     /// Which tab each notification shown was about.
     notified_tabs: Mutex<HashMap<i32, String>>,
@@ -54,16 +63,21 @@ fn show_tray(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     }
     let status = MenuItem::with_id(app, "status", "No turns running", false, None::<&str>)?;
+    let jobs = MenuItem::with_id(app, "jobs", "Jobs: nothing new", true, None::<&str>)?;
     let show = MenuItem::with_id(app, "show", "Show Agent 86", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Agent 86", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&status, &separator, &show, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &jobs, &separator, &show, &quit])?;
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Agent 86")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => show_main(app),
+            "jobs" => {
+                show_main(app);
+                let _ = app.emit(OPEN_JOBS_EVENT, ());
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -82,13 +96,50 @@ fn show_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.build(app)?;
     *lock(&app.state::<Desktop>().tray_status) = Some(status);
+    *lock(&app.state::<Desktop>().tray_jobs) = Some(jobs);
     refresh_tray(app);
+    refresh_jobs(app);
     Ok(())
 }
 
 fn hide_tray(app: &AppHandle) {
     let _ = app.remove_tray_by_id(TRAY_ID);
     *lock(&app.state::<Desktop>().tray_status) = None;
+    *lock(&app.state::<Desktop>().tray_jobs) = None;
+}
+
+/// What the scheduled jobs did since the user last looked, read from the CLI's store now; the
+/// tray's jobs line says it. With `looked`, the user is looking now (the jobs panel is open).
+pub fn refresh_jobs_with(app: &AppHandle, looked: bool) -> JobsSince {
+    let jobs = crate::settings::home_dir()
+        .map(|home| jobs_seen::snapshots(&home))
+        .unwrap_or_default();
+    let store = app.state::<SeenStore>();
+    let since = if looked {
+        store.looked(&jobs, jobs_seen::now())
+    } else {
+        store.since(&jobs, jobs_seen::now())
+    };
+    if let Some(item) = lock(&app.state::<Desktop>().tray_jobs).as_ref() {
+        let _ = item.set_text(since.line());
+    }
+    since
+}
+
+/// [`refresh_jobs_with`], the user not looking.
+pub fn refresh_jobs(app: &AppHandle) -> JobsSince {
+    refresh_jobs_with(app, false)
+}
+
+/// Bring the tray's jobs line up to date every minute while the tray is shown.
+pub fn keep_jobs_fresh(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(JOBS_EVERY);
+        if app.tray_by_id(TRAY_ID).is_some() {
+            refresh_jobs(&app);
+        }
+    });
 }
 
 /// Bring the tray's text up to date with the turns running. Call when a turn starts or ends.
