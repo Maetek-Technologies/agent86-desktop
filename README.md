@@ -138,7 +138,7 @@ the agent's forms and the Markdown viewer; the plan and milestones are in
       agent86-core and agent86-ui 1.4.1 (see [docs/releases/v1.4.0.md](docs/releases/v1.4.0.md))
 - [x] 1.5.0: scheduled jobs: the agent86 CLI's jobs in a panel, its timer installed or repaired,
       run now, Continue at the terminal, job runs in the sessions list, and what happened since
-      you last looked; agent86-core and agent86-ui 1.5.0 (see
+      you last looked; agent86-core and agent86-ui 1.5.0 (released 2026-12-16; see
       [docs/releases/v1.5.0.md](docs/releases/v1.5.0.md))
 - [ ] End-to-end tests: Playwright against the Vite build on every PR, then a small
       `tauri-driver` suite

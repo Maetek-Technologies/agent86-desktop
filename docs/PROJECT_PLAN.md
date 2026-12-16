@@ -4,7 +4,7 @@ A native desktop app for agent86: a **Tauri 2** shell whose **React** front end 
 [agent86-web](../../agent86-web) (`packages/web`), and whose **Rust** back end embeds the agent
 in-process through [`agent86-core`](https://crates.io/crates/agent86-core) (`agent86_core::sdk`, v1.5.0).
 
-Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.4.0 (the context sizing setting, agent86-core and agent86-ui 1.4.1, §7a). The version is now 1.5.0 (scheduled jobs, agent86-core and agent86-ui 1.5.0, §7a), ready to tag; after it, the reordered queue in §7a.
+Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.5.0 (scheduled jobs, agent86-core and agent86-ui 1.5.0, §7a), released 2026-12-16; next, the reordered queue in §7a.
 
 ---
 
@@ -451,13 +451,12 @@ a nudge when Ollama's runner is stuck; and unfinished turns can be continued
 1.4.0 is a version bump with no source changes. Not exposed yet: the Ollama section's `think`
 (on/off or a level), sent as none, leaving thinking to the model. `docs/releases/v1.3.0.md`.
 
-**1.4.0: a context sizing setting; agent86-core and agent86-ui 1.4.1.** Built; the version is set
-to 1.4.0, ready to tag. A **Size context to the window** switch in Settings → Limits
+**1.4.0: a context sizing setting; agent86-core and agent86-ui 1.4.1.** Released 2026-12-14. A **Size context to the window** switch in Settings → Limits
 (`limits.contextSizing`, on by default), imported from `[limits] context_sizing` and passed to
 `AgentBuilder::context_sizing`, new in agent86-core 1.4.1 (item 7 below, PR #22). 1.4.1 also brings
 serde_json 1.0.157. `docs/releases/v1.4.0.md`.
 
-**1.5.0: scheduled jobs; agent86-core 1.5.0.** Planned and built 2026-12-15, ready to tag, as one release (steps
+**1.5.0: scheduled jobs; agent86-core 1.5.0.** Planned and built 2026-12-15, released 2026-12-16, as one release (steps
 0–7 below, one PR each: #26–#33). agent86 1.5.0 lets the model create jobs that a per-user OS timer runs
 as fresh turns. Under the default `ask`, a run does its reads and *parks* at its first side
 effect until the user continues it (agent86's ADR 0007 and `docs/scheduling.md`). The app
