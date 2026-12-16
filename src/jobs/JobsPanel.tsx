@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   cancelJob,
-  continueJob,
   installScheduler,
   listJobs,
   runJob,
@@ -16,6 +15,8 @@ import type {
   RunState,
   SchedulerStatus,
 } from "../desktop-client/backend.ts";
+import { continueAtTerminal } from "./continue.ts";
+import { ContinueResult } from "./ContinueResult.tsx";
 
 function when(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString();
@@ -223,17 +224,8 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
     loadJobs();
   }
 
-  async function continueAtTerminal(job: JobInfo) {
-    let outcome: ContinueOutcome;
-    try {
-      outcome = await continueJob(job.id);
-    } catch (e) {
-      outcome = {
-        opened: false,
-        command: `agent86 schedule continue ${job.id}`,
-        note: String(e),
-      };
-    }
+  async function continueJobAtTerminal(job: JobInfo) {
+    const outcome = await continueAtTerminal(job.id);
     setContinued((current) => ({ ...current, [job.id]: outcome }));
   }
 
@@ -416,7 +408,7 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
                 onKeep={() => setConfirming(null)}
                 onCancel={() => void cancel(job)}
                 onRun={() => void runNow(job)}
-                onContinue={() => void continueAtTerminal(job)}
+                onContinue={() => void continueJobAtTerminal(job)}
               />
             ))}
           </ul>
@@ -434,24 +426,6 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </aside>
-  );
-}
-
-function CopyCommand({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void navigator.clipboard?.writeText(command).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        });
-      }}
-      className="rounded px-1.5 text-muted hover:text-text"
-    >
-      {copied ? "Copied" : "Copy"}
-    </button>
   );
 }
 
@@ -568,19 +542,7 @@ function JobCard({
           )}
         </div>
       )}
-      {continued && (
-        <div aria-label="Continue" className="space-y-1 text-xs">
-          <p className={continued.opened ? "text-muted" : "text-warn"}>
-            {continued.opened
-              ? "Opened a terminal on the command below; refresh when it is done."
-              : (continued.note ?? "No terminal was opened.")}
-          </p>
-          <div className="flex items-center gap-1">
-            <code className="font-mono break-all">{continued.command}</code>
-            <CopyCommand command={continued.command} />
-          </div>
-        </div>
-      )}
+      {continued && <ContinueResult outcome={continued} done="refresh when it is done." />}
       <div className="flex justify-end gap-1 text-xs">
         {confirming === "run" ? (
           <span

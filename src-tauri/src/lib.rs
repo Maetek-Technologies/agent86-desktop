@@ -86,7 +86,13 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         // agent86UI surfaces' workspace media, resolved per thread (src/surface_media.rs).
         .register_asynchronous_uri_scheme_protocol(surface_media::SCHEME, surface_media::handle)
-        .manage(threads::ThreadManager::default())
+        // A scheduled job's unfinished run is read-only in the app (jobs.rs, step 5 of 1.5.0).
+        .manage(threads::ThreadManager::with_guard(std::sync::Arc::new(
+            |session: &str| match settings::home_dir() {
+                Some(home) => jobs::refuse_held_run(&home, session),
+                None => Ok(()),
+            },
+        )))
         .manage(desktop::Desktop::default())
         .manage(updates::Updates::default())
         .setup(move |app| {
@@ -135,6 +141,7 @@ pub fn run() {
             commands::open_thread,
             commands::list_sessions,
             commands::rename_session,
+            commands::job_run,
             commands::prompt,
             commands::find_files,
             commands::cancel_turn,

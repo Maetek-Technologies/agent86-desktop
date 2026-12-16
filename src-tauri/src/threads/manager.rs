@@ -66,6 +66,10 @@ struct Thread {
     /// What this thread's header chose instead of the settings (model, approval mode). Kept
     /// across reloads.
     overrides: Mutex<ThreadOverrides>,
+    /// Why this thread starts no turns, ever: it was opened on a scheduled job's unfinished
+    /// run, so its conversation is the run's as it was then, and the CLI may since have added
+    /// to the session. Reopening the session reads it afresh.
+    frozen: Mutex<Option<String>>,
 }
 
 /// Choices made for one thread in its header, instead of the settings'.
@@ -77,13 +81,52 @@ pub struct ThreadOverrides {
     pub approval: Option<crate::settings::Approval>,
 }
 
+/// Says whether a turn may start in a session: `Err` with why not. The app's says no while the
+/// session is a scheduled job's unfinished run (jobs.rs, `refuse_held_run`).
+pub type SessionGuard = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
 #[derive(Default)]
 pub struct ThreadManager {
     threads: Mutex<HashMap<String, Thread>>,
     next_id: AtomicU64,
+    guard: Option<SessionGuard>,
 }
 
 impl ThreadManager {
+    /// A manager that asks `guard` before every turn it starts.
+    pub fn with_guard(guard: SessionGuard) -> Self {
+        Self {
+            guard: Some(guard),
+            ..Self::default()
+        }
+    }
+
+    /// Thread `id` starts no turns from now on, for `reason` (see `Thread::frozen`).
+    pub fn freeze(&self, id: &str, reason: String) -> Result<(), String> {
+        self.with(id, |thread| {
+            if let Ok(mut frozen) = thread.frozen.lock() {
+                *frozen = Some(reason);
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether thread `id` may start a turn: it is not frozen, and the guard lets its session.
+    fn allowed(&self, id: &str) -> Result<(), String> {
+        let frozen = self.with(id, |thread| {
+            Ok(thread.frozen.lock().ok().and_then(|frozen| frozen.clone()))
+        })?;
+        if let Some(reason) = frozen {
+            return Err(reason);
+        }
+        let Some(guard) = &self.guard else {
+            return Ok(());
+        };
+        // Read outside the map's lock: the guard reads a file.
+        let session = self.with(id, |thread| Ok(thread.handle.session_id().to_owned()))?;
+        guard(&session)
+    }
+
     /// Start a thread in `workspace`, continuing session `resume` if given. Refused when
     /// [`MAX_THREADS`] are open, or when that session is already open in another thread (two
     /// agents saving one session would overwrite each other).
@@ -125,6 +168,7 @@ impl ThreadManager {
                 mention_max_bytes,
                 worktrees,
                 overrides: Mutex::new(ThreadOverrides::default()),
+                frozen: Mutex::new(None),
             },
         );
         Ok(Opened {
@@ -138,6 +182,7 @@ impl ThreadManager {
     }
 
     pub fn prompt(&self, id: &str, request: TurnRequest) -> Result<(), String> {
+        self.allowed(id)?;
         self.with(id, |thread| {
             let turn = match request {
                 TurnRequest::Goal { text, mentions } => Turn::Goal(workspace_files::expand(
@@ -178,6 +223,7 @@ impl ThreadManager {
     /// A button pressed on one of thread `id`'s surfaces when no call waits on it. Returns
     /// whether it was held for the running turn to end.
     pub fn ui_action(&self, id: &str, action: UiAction) -> Result<bool, String> {
+        self.allowed(id)?;
         self.with(id, |thread| thread.handle.ui_action(action))
     }
 

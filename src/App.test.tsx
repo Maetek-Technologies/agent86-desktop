@@ -59,6 +59,7 @@ function opened(threadId: string, workspace: string, sessionId: string, history:
     memoryNote: null,
     project: null,
     notes: [] as string[],
+    jobRun: null as unknown,
   };
 }
 
@@ -855,6 +856,78 @@ test("jobs: the sidebar opens the jobs panel, which shares its place with memory
   fireEvent.click(screen.getByRole("button", { name: /Memory/ }));
   expect(await screen.findByRole("complementary", { name: "Memory" })).toBeTruthy();
   expect(screen.queryByRole("complementary", { name: "Scheduled jobs" })).toBeNull();
+});
+
+test("jobs: a job's unfinished run is marked and opens read-only, with its question and Continue", async () => {
+  const parked = {
+    jobId: "job-0000000a",
+    status: "parked",
+    readOnly: true,
+    question: "Allow write_file on notes.md?",
+    workspace: "C:\\code\\reports",
+  };
+  const finished = {
+    ...parked,
+    jobId: "job-0000000b",
+    status: "ok",
+    readOnly: false,
+    question: null,
+  };
+  const calls = backend((cmd, args) => {
+    if (cmd === "list_sessions")
+      return {
+        ...sessions,
+        sessions: [
+          {
+            id: "s-run",
+            title: "Nightly report",
+            updatedAt: 1_700_000_000,
+            workspace: "C:\\code\\reports",
+            jobRun: parked,
+          },
+          {
+            id: "s-done",
+            title: "Weekly digest",
+            updatedAt: 1_700_000_000,
+            workspace: "C:\\code\\reports",
+            jobRun: finished,
+          },
+        ],
+      };
+    if (cmd === "open_thread" && args.sessionId === "s-run")
+      return { ...opened("t1", "C:\\code\\reports", "s-run"), jobRun: parked };
+    if (cmd === "open_thread" && args.sessionId === "s-done")
+      return { ...opened("t2", "C:\\code\\reports", "s-done"), jobRun: finished };
+    if (cmd === "continue_job")
+      return { opened: true, command: "agent86 schedule continue job-0000000a", note: null };
+    if (cmd === "job_run") return { ...parked, status: "ok", readOnly: false, question: null };
+    return undefined;
+  });
+  render(<App />);
+  const list = await screen.findByRole("navigation", { name: "Sessions" });
+  expect(await within(list).findByText("⏰ waiting")).toBeTruthy();
+  expect(within(list).getByText("⏰ job")).toBeTruthy();
+
+  fireEvent.click(within(list).getByText("Nightly report"));
+  const banner = await screen.findByRole("region", { name: "Job run" });
+  expect(within(banner).getByText("job-0000000a")).toBeTruthy();
+  expect(within(banner).getByText("Allow write_file on notes.md?")).toBeTruthy();
+  expect(screen.queryByLabelText("Prompt")).toBeNull();
+
+  fireEvent.click(within(banner).getByRole("button", { name: "Continue…" }));
+  expect(await within(banner).findByText(/Opened a terminal/)).toBeTruthy();
+  expect(calls.find((c) => c.cmd === "continue_job")?.args).toMatchObject({ id: "job-0000000a" });
+
+  fireEvent.click(within(banner).getByRole("button", { name: "Check again" }));
+  expect(await within(banner).findByText(/The run is now ok\. Close this tab/)).toBeTruthy();
+  expect(calls.find((c) => c.cmd === "job_run")?.args).toMatchObject({ sessionId: "s-run" });
+  // Still read-only: the session is read afresh only by opening it again.
+  expect(screen.queryByLabelText("Prompt")).toBeNull();
+
+  // A finished run is an ordinary session.
+  fireEvent.click(within(list).getByText("Weekly digest"));
+  expect(await screen.findByLabelText("Prompt")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Job run" })).toBeNull();
 });
 
 test("memory: lists facts, pins one, and forgets one after confirming", async () => {

@@ -266,6 +266,9 @@ pub struct OpenedThread {
     pub project: Option<ProjectStatus>,
     /// What else to know about how the thread was set up.
     pub notes: Vec<String>,
+    /// The scheduled job whose last run this session is, if any. While it is read-only, the
+    /// thread refuses turns (jobs.rs, `refuse_held_run`).
+    pub job_run: Option<crate::jobs::JobRun>,
 }
 
 /// Start a thread in `workspace`, continuing saved session `session_id` if given. Its events
@@ -368,6 +371,21 @@ fn open_thread_blocking(
         },
     )?;
     sessions.record_workspace(&opened.session_id, &workspace);
+    let job_run = session_id.as_deref().and_then(|id| {
+        crate::settings::home_dir().and_then(|home| crate::jobs::run_for_session(&home, id))
+    });
+    if let Some(run) = job_run.as_ref().filter(|run| run.read_only) {
+        // Read-only for good: the CLI may add to the session after this thread read it.
+        threads.freeze(
+            &opened.id,
+            format!(
+                "This thread was opened on scheduled job {}'s unfinished run, so it is \
+                 read-only. Once the run has been continued, open the session again from the \
+                 list to carry on from its latest steps.",
+                run.job_id
+            ),
+        )?;
+    }
     let mut notes = setup.plan.notes;
     if !opened.loaded_secrets.is_empty() {
         notes.push(format!(
@@ -390,6 +408,7 @@ fn open_thread_blocking(
         memory_note,
         project: setup.project,
         notes,
+        job_run,
     })
 }
 
@@ -692,6 +711,18 @@ pub async fn rename_session(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// The scheduled job whose last run session `session_id` is, as the job store says now: a
+/// read-only thread checks again whether its run has been continued.
+#[tauri::command]
+pub async fn job_run(session_id: String) -> Result<Option<crate::jobs::JobRun>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::settings::home_dir()
+            .and_then(|home| crate::jobs::run_for_session(&home, &session_id))
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 /// Start a turn: a message (with its `@` mentions inlined), a skill, or a specialist.
