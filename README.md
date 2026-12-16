@@ -54,6 +54,10 @@ By default, every file write, command, and snippet asks for your approval before
 - **Projects, skills, sub-agents, and MCP.** A project's own skills, specialists, and MCP servers
   load once you trust them; sub-agents' work, including isolated runs in git worktrees, shows on
   their delegation's card.
+- **Scheduled jobs.** The jobs the agent86 CLI (1.5.0 or later) runs on a schedule, in a panel:
+  whether they will fire, their last runs and the questions they wait on, run now, and Continue
+  at your terminal. The CLI runs them, under its own configuration; job runs show in the
+  sessions list, read-only until they are continued.
 - **Logs.** The agent's activity (tokens, cost, tool calls) and the app's own log.
 - **A proper desktop app.** Light and dark themes, keyboard shortcuts, an optional tray icon with
   the running turns, a remembered window, a single instance, and updates from GitHub Releases.
@@ -110,7 +114,7 @@ SmartScreen and macOS Gatekeeper warn on first launch; the
 
 ## Status
 
-Version 1.4.0 embeds agent86-core 1.4.1. Version 1.0.0 (2026-11-20) did everything above except
+Version 1.5.0 embeds agent86-core 1.5.0. Version 1.0.0 (2026-11-20) did everything above except
 the agent's forms and the Markdown viewer; the plan and milestones are in
 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md).
 
@@ -132,6 +136,10 @@ the agent's forms and the Markdown viewer; the plan and milestones are in
       (see [docs/releases/v1.3.0.md](docs/releases/v1.3.0.md))
 - [x] 1.4.0: a context sizing setting, so a large window can keep earlier tool results whole;
       agent86-core and agent86-ui 1.4.1 (see [docs/releases/v1.4.0.md](docs/releases/v1.4.0.md))
+- [x] 1.5.0: scheduled jobs: the agent86 CLI's jobs in a panel, its timer installed or repaired,
+      run now, Continue at the terminal, job runs in the sessions list, and what happened since
+      you last looked; agent86-core and agent86-ui 1.5.0 (see
+      [docs/releases/v1.5.0.md](docs/releases/v1.5.0.md))
 - [ ] End-to-end tests: Playwright against the Vite build on every PR, then a small
       `tauri-driver` suite
 - [ ] Release verification: a real install-and-update cycle on all three systems

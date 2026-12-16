@@ -2,9 +2,9 @@
 
 A native desktop app for agent86: a **Tauri 2** shell whose **React** front end is derived from
 [agent86-web](../../agent86-web) (`packages/web`), and whose **Rust** back end embeds the agent
-in-process through [`agent86-core`](https://crates.io/crates/agent86-core) (`agent86_core::sdk`, v1.4.1).
+in-process through [`agent86-core`](https://crates.io/crates/agent86-core) (`agent86_core::sdk`, v1.5.0).
 
-Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.3.0 (agent86-core and agent86-ui 1.4.0, §7a). The version is now 1.4.0 (the context sizing setting, agent86-core and agent86-ui 1.4.1, §7a), ready to tag; after it, the reordered queue in §7a.
+Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.4.0 (the context sizing setting, agent86-core and agent86-ui 1.4.1, §7a). The version is now 1.5.0 (scheduled jobs, agent86-core and agent86-ui 1.5.0, §7a), ready to tag; after it, the reordered queue in §7a.
 
 ---
 
@@ -212,6 +212,25 @@ The SDK discovers nothing, so the app decides what to share with the CLI.
   workspace and worktree rules as `open_path`. mdglass runs with raw HTML off, its output passes
   DOMPurify, images are never loaded (shown as links), and only http, https, and mailto links
   leave the app. Math and Mermaid stay off until their inline styles are settled with the CSP.
+- **Scheduled jobs (1.5.0):** the app runs no job: the CLI's own timer does, under the CLI's
+  configuration, and the app hands running and continuing to `agent86 schedule`. Nothing it does
+  widens a job's scope or loosens the app's rules on trust and approvals.
+  - **No secrets in commands:** the CLI is run directly, with its arguments as a list, never
+    through a shell string. A job id goes into a terminal command only if it is plain (letters,
+    digits, `-`, `_`, not starting with `-`), and always after `--`.
+  - **The login shell's environment** (it may hold keys a profile exports) is read once, kept in
+    memory only to start the CLI with, and never logged, shown, or sent to the webview.
+    **Install** is the one thing that changes the system outside the app's folders: one entry in
+    the user's own scheduler, after asking. The macOS hand-off writes a private `.command` file
+    that deletes itself.
+  - **The job store** is read and changed only through `agent86_core::schedule::Scheduler`, under
+    its lock. A store that does not parse, or that a newer agent86 wrote, is never written.
+    Store text is shown with its control characters made visible.
+  - **A job's unfinished run is read-only** in the app (running, parked, interrupted, stopped, or
+    failed), and Rust enforces it, not the UI: `ThreadManager` asks a guard before every prompt
+    and surface action. A thread opened on such a run stays read-only for its life, since the
+    CLI may add to the session after it was read (agent86#227).
+  - **No notifications** of the app's own: the CLI sends them.
 - **Release builds:** signed (Windows Authenticode, Apple notarization), updater signatures, and
   dependency auditing in CI (`cargo deny` with `src-tauri/deny.toml`, `pnpm audit`).
 
@@ -438,8 +457,8 @@ to 1.4.0, ready to tag. A **Size context to the window** switch in Settings → 
 `AgentBuilder::context_sizing`, new in agent86-core 1.4.1 (item 7 below, PR #22). 1.4.1 also brings
 serde_json 1.0.157. `docs/releases/v1.4.0.md`.
 
-**1.5.0: scheduled jobs; agent86-core 1.5.0.** Planned 2026-12-15, shipped as one release (steps
-0–7 below, one PR each). agent86 1.5.0 lets the model create jobs that a per-user OS timer runs
+**1.5.0: scheduled jobs; agent86-core 1.5.0.** Planned and built 2026-12-15, ready to tag, as one release (steps
+0–7 below, one PR each: #26–#33). agent86 1.5.0 lets the model create jobs that a per-user OS timer runs
 as fresh turns. Under the default `ask`, a run does its reads and *parks* at its first side
 effect until the user continues it (agent86's ADR 0007 and `docs/scheduling.md`). The app
 **does not run jobs**: the runner is in the `agent86` binary, which the OS entry calls every
@@ -476,7 +495,7 @@ What shapes it (checked against agent86 `v1.5.0`):
 | 4 | Run now and Continue | *Done.* **run now** asks first (it runs as the schedule would, under the job's approval), then `run_job` runs `agent86 schedule run -- <id>` (`cli::run_job`, up to 6 h) and waits: the card shows it running, the list is read again, and the result is read from the CLI's words (`RunNowResult`: ok, parked, ended, busy for a held run lock, not run for a refusal or a CLI that cannot start), with what the CLI said. It is not offered while the last run is running or parked, or while jobs are off. **Continue…**, for a last run that is `parked`, `interrupted`, `stopped`, `failed`, or `expired`, calls `continue_job` (`terminal.rs`): on macOS a private `.command` file that deletes itself, opened with `open -a Terminal`; on Windows a new console with `cmd /k` and the quoted path; on Linux `$TERMINAL`, `x-terminal-emulator`, `gnome-terminal`, or `konsole`, given the command as arguments and the user's environment; each tried in turn, behind an `Opener` trait. The binary's directory is resolved as for install (fnm). The panel always shows the command, with Copy, and why no terminal opened when none did. A job id goes into a command only if it is plain (letters, digits, `-`, `_`, not starting with `-`), and always after `--` (also for cancel). Tests: Rust for every `schedule run` text in agent86 1.5.0, each OS's launch, ids that are not plain, falling through to the next terminal, the command file, and (on Unix) a fake terminal that gets the id as its own argument and the user's environment; Vitest for run now (asked, running, ok, busy, not run), Continue (opened, copy), and jobs off. The macOS script was checked by hand with the fnm-installed CLI in a login shell and an unknown id; Terminal itself was not opened |
 | 5 | Job runs in the sessions list | *Done.* `jobs::runs_by_session` reads each job's last run from the store; the sessions list marks its session (**⏰ job**, or **⏰ waiting** when parked, with the job and status in its tooltip), and takes the job's workspace when the app knows no other. A run that is `running`, `parked`, `interrupted`, `stopped`, or `failed` is read-only (`jobs::is_read_only`). **Rust enforces it twice:** `ThreadManager` asks a guard before every `prompt` and `ui_action` (the only ways the app starts a turn; it never calls `continue_turn`), and the app's guard, `jobs::refuse_held_run`, reads the store each time, so a session opens up once its run ends or the job runs again; and a thread opened on such a run is frozen for its life (`ThreadManager::freeze`), because its conversation is the run's as it was then and the CLI may add to the session after. A store that cannot be read holds nothing. The thread gets `jobRun` in `OpenedThread`; in place of the composer it shows `JobRunBanner`: the job, the status, a parked run's question, **Continue…** (step 4's hand-off, `ContinueResult` shared with the panel), and **Check again** (the `job_run` command), which says where the run is now and, once it has moved on, to close the tab and open the session again. Older runs, and finished last runs (`ok`, `expired`, `missed`), open as ordinary sessions. Tests: Rust for every status's mark and read-only rule, the refusal's words, other sessions and broken stores, and a manager whose guard refuses a prompt and a surface action (and a frozen thread) while letting others run; Vitest for the mark, the banner in place of the composer, Continue, Check again, a finished run opening normally, and `describeNow` |
 | 6 | Since you last looked | *Done.* `jobs_seen.rs`: `since(jobs, seen)`, a pure function over the store's jobs and the app's own seen record (`jobs-seen.json` in the app's data folder; the CLI's `schedule-seen.json` is never read or written), counts new jobs, runs ended since the last look (and of those the ones not `ok`), and parked runs (counted until they are answered, however long ago they parked), and how many jobs have any of these. With no record (or one that does not read), the jobs as they are become it, so nothing already there is news. Opening or closing the jobs panel is a look (`mark_jobs_seen`). The tray menu has a jobs line under the turns line ("Jobs: 1 waiting for approval, 2 runs ended (1 not ok), 1 new", or "Jobs: nothing new"); clicking it brings the window forward on the jobs panel. **⏰ Jobs** in the sidebar has a badge with the number of jobs. The store is read at start, when the window gets focus (`jobs_since`, which also updates the tray), and every 60 s while the tray is shown. No notifications: the CLI sends its own. Tests: Rust with a fixed clock for each count, a parked run that outlives a look, a job counted once, the tray's words, the first look, a record across a restart, a broken record, no data folder, and the store read; Vitest for the badge, a re-read on focus, the panel clearing it, and the tray's event opening the panel |
-| 7 | Docs | USER_GUIDE, "Scheduled jobs"; SECURITY and §5 (no secrets in commands, the read-only rule, the login-shell install); `docs/releases/v1.5.0.md`; the version bump |
+| 7 | Docs | *Done.* USER_GUIDE: "Scheduled jobs" (the panel, Install, approvals and Continue, run now, cancel, job runs as sessions, since you last looked, fnm), and notes in Sessions, Appearance, Where things are kept, and Troubleshooting; §5: scheduled jobs (no secrets in commands, the login shell's environment, the store, the read-only rule, no notifications); `docs/releases/v1.5.0.md`; the README's status; the version 1.5.0 in `package.json`, `Cargo.toml`, and `Cargo.lock`; the badges |
 
 Found while building step 2: with Node from fnm, `install-service` records a per-shell `fnm_multishells` directory as the entry's binary and in its `PATH` (agent86#232). Step 3 works around it for the app's Install and Repair (decided 2026-12-15): symlinked `PATH` directories are resolved for that one command.
 
