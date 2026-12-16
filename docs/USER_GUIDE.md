@@ -160,7 +160,8 @@ form from the agent's questions, so it always works, whatever the model.
 Every thread is saved as it goes, in the same database the CLI uses (`~/.agent86/memory.db`). The
 sidebar lists recent sessions, from the app and the CLI; click one to reopen it. To rename one,
 hover it in the sidebar and click ✎, or double-click a tab's title (or press F2 on the tab). A
-session the app has not seen before asks which folder it belongs to.
+session the app has not seen before asks which folder it belongs to. Runs of the CLI's scheduled
+jobs are marked **⏰ job** (see [Scheduled jobs](#scheduled-jobs)).
 
 ### Sub-agents and worktrees
 
@@ -212,6 +213,56 @@ opened: if the agent is still writing it, **↻** reads it again (and keeps Rend
   you review and trust them, and again after any change to them. **Settings, Projects** lists the
   projects you trust.
 
+## Scheduled jobs
+
+The agent86 CLI (1.5.0 or later) can schedule work: ask its agent to do something later or on a
+schedule, and it creates a job. Jobs run in the CLI, from a timer it installs for your user, so
+they fire whether or not the app (or a terminal) is open. They use the CLI's configuration
+(`~/.agent86/config.toml`): its model, keys, and `[schedule]` settings, not the app's. The app
+shows the jobs and hands running and continuing them to the CLI; it never runs a job itself.
+
+**⏰ Jobs** in the sidebar opens the jobs panel.
+
+- **Will jobs fire?** The top line says whether the app found the CLI (on your login shell's
+  `PATH`) and whether its timer is installed and active. **Install…**, or **Repair…** when the
+  timer is broken, asks first, then runs `agent86 schedule install-service` with your login
+  shell's environment. That adds one entry to your own user's scheduler (a LaunchAgent on macOS, a
+  systemd user timer on Linux, a Task Scheduler task on Windows), or replaces the one there. The
+  panel shows everything the CLI printed. Heed a warning about a key found only in your shell's
+  environment: the timer does not have it. Keys in the keyring (set in **Settings, Providers** or
+  with the CLI) work. You can also run the command yourself at a terminal.
+- **Each job** shows its task, schedule, next run, workspace, approval mode, the model a run will
+  use and where that comes from (the job, its specialist, or the CLI's defaults), and its last
+  run.
+- **Approvals.** With the approval mode `ask`, a run does its reads, then waits at the first
+  change it would make: the card shows **Waiting for your approval** and the question.
+  **Continue…** opens your terminal on `agent86 schedule continue <job>`. The CLI asks the
+  question there and carries on under the job's own setup. When no terminal opens, the panel gives
+  the command, with **Copy**. Continue is also offered for a run that was interrupted, stopped at a
+  limit, failed, or expired.
+- **run now** runs a job once, now, as its schedule would, after asking. The card shows it
+  running, then how it ended. It is not offered while the job's last run is running or waiting.
+- **cancel** removes a job, after asking. A run already under way finishes.
+
+**Job runs as sessions.** Each run is saved as a session. The sessions list marks a job's last run
+**⏰ job**, or **⏰ waiting** when it waits for your approval. While that run is unfinished
+(running, waiting, interrupted, stopped, or failed), its session opens read-only. The app cannot
+add to it without leaving the job's record behind, so the question and **Continue…** take the
+place of the message box. **Check again** says where the run is now. Once it has moved on, close
+the tab and open the session again to carry on in it. Finished runs, and a job's older runs, open
+as ordinary sessions.
+
+**Since you last looked.** A badge on **⏰ Jobs** counts the jobs with news: new jobs, runs that
+ended since you last opened the panel, and runs waiting for your approval. With the tray icon on,
+its menu says the same in a line ("Jobs: 1 waiting for approval, 2 runs ended (1 not ok)"); click
+it to open the panel. Opening or closing the panel clears the news, except runs still waiting.
+The CLI notifies you about runs itself (`[schedule] notify`), so the app sends no notifications of
+its own.
+
+With Node installed through a version manager such as fnm, **Install** records the real Node
+folder rather than the shell's temporary one, so the timer keeps that Node version. After
+switching versions, use **Repair**.
+
 ## Logs
 
 **Logs** in the sidebar (or `/logs` in a thread) shows two records, newest first:
@@ -234,7 +285,8 @@ record.
 ## Appearance, notifications, and shortcuts
 
 **Settings, Appearance** sets the theme (as the system, light, or dark), notifications, and a tray
-(menu bar) icon that shows how many turns are running. Notifications tell you when a thread in the
+(menu bar) icon that shows how many turns are running, and what the scheduled jobs did since you
+last looked. Notifications tell you when a thread in the
 background needs an approval, a limit raise, a secret, or your answers to the agent's questions or
 a surface it waits on, and when a turn of 30 seconds or more ends; clicking one shows that thread. The window remembers its size and place. Opening the app
 again while it runs brings the open window forward.
@@ -278,6 +330,8 @@ admin rights on purpose, set the environment variable `AGENT86_DESKTOP_ALLOW_ELE
 | Activity log                 | `~/.agent86/traces/trace.jsonl`, shared with the CLI (Settings, Logs)                      |
 | App log                      | `%LOCALAPPDATA%\com.maetek.agent86.desktop\logs` (Windows), `~/Library/Logs/com.maetek.agent86.desktop` (macOS), `~/.local/share/com.maetek.agent86.desktop/logs` (Linux) |
 | API keys and kept secrets    | The system keyring, service `agent86`                                                      |
+| Scheduled jobs               | `~/.agent86/schedule.json`, the CLI's; the timer is your user's (LaunchAgent, systemd user timer, or Task Scheduler task) |
+| What you have seen of the jobs | `jobs-seen.json`, in the settings folder (Windows, macOS) or `~/.local/share/com.maetek.agent86.desktop` (Linux) |
 
 To start over, quit the app and delete the settings folder; your sessions, memory, and keys stay.
 To uninstall, use **Apps** (Windows), drag the app to the Trash (macOS), or remove the package or
@@ -295,6 +349,10 @@ AppImage (Linux); the folders above are left for you to delete.
   (`all-MiniLM-L6-v2`) could not be loaded, for example because it is not downloaded yet and
   **Settings, Memory** keeps the app offline. The thread still runs and is saved, but what it
   remembers is not found by the CLI, and the other way round, until the model loads.
+- **Scheduled jobs do not fire:** open **⏰ Jobs** and read the top line. The CLI must be 1.5.0 or
+  later and on your login shell's `PATH`; **Install…** or **Repair…** sets up its timer. Jobs are
+  also off when the CLI's config has `[schedule] enabled = false`. A run that fails to start for
+  a missing key needs that key in the keyring, not only in your shell's environment.
 - **Something went wrong and you are not sure what:** open **Logs**, pick **Problems** on the
   Activity tab or **Warnings and errors only** on the App log tab.
 - **Report a problem:** [open an issue](https://github.com/Maetek-Technologies/agent86-desktop/issues)
