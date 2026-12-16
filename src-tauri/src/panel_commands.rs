@@ -1,11 +1,12 @@
 //! Commands behind the memory and secrets panels and project trust. Thin, like commands.rs.
 
-use crate::cli::{self, Cli, InstallOutcome, SchedulerStatus, SystemCli};
+use crate::cli::{self, Cli, InstallOutcome, RunNowOutcome, SchedulerStatus, SystemCli};
 use crate::jobs::{self, JobList};
 use crate::memory_panel::{self, MemoryEntry, MemoryKind, MemoryPage};
 use crate::secrets::SecretList;
 use crate::sessions::Sessions;
 use crate::settings::SettingsStore;
+use crate::terminal::{self, ContinueOutcome};
 use crate::threads::ThreadManager;
 use crate::trust::{self, ProjectContent, TrustStore, TrustedProject};
 use agent86_core::sdk::Memory;
@@ -68,6 +69,43 @@ pub async fn cancel_job(id: String) -> Result<(), String> {
     blocking(move || {
         let cli = SystemCli::for_jobs().ok();
         jobs::cancel(&home()?, &id, cli.as_ref().map(|cli| cli as &dyn Cli))
+    })
+    .await
+}
+
+/// Run a scheduled job once, now, through the CLI (`agent86 schedule run`), and wait for it to
+/// end: a whole turn, so this can take minutes. The CLI records it as the job's last run.
+#[tauri::command]
+pub async fn run_job(id: String) -> Result<RunNowOutcome, String> {
+    blocking(move || Ok(cli::run_job(&SystemCli::for_jobs()?, &id))).await
+}
+
+/// Open the user's terminal on `agent86 schedule continue <id>`, which asks a parked run's
+/// question there and continues the run under the job's own setup (see terminal.rs).
+#[tauri::command]
+pub async fn continue_job(id: String) -> Result<ContinueOutcome, String> {
+    blocking(move || {
+        let command = terminal::command_text(&id);
+        let cli = match SystemCli::for_jobs() {
+            Ok(cli) => cli,
+            Err(why) => {
+                return Ok(ContinueOutcome {
+                    opened: false,
+                    command,
+                    note: Some(why),
+                })
+            }
+        };
+        // The binary's directory resolved, as for install: a version manager's per-shell
+        // directory may not outlive the shell the app read its environment from.
+        let cli = cli.for_install();
+        Ok(terminal::continue_in_terminal(
+            terminal::Os::current(),
+            cli.binary(),
+            &id,
+            cli.environment(),
+            &terminal::SystemOpener,
+        ))
     })
     .await
 }

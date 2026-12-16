@@ -427,7 +427,7 @@ mod tests {
         let home = home_with(None, None);
         let cli = Recorder(std::sync::Mutex::new(Vec::new()), true);
         cancel(home.path(), "job-1", Some(&cli)).unwrap();
-        assert_eq!(*cli.0.lock().unwrap(), ["schedule cancel job-1"]);
+        assert_eq!(*cli.0.lock().unwrap(), ["schedule cancel -- job-1"]);
         assert!(!home.path().join(".agent86").join("schedule.json").exists());
 
         let failing = Recorder(std::sync::Mutex::new(Vec::new()), false);

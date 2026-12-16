@@ -3,18 +3,22 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelJob,
+  continueJob,
   installScheduler,
   listJobs,
+  runJob,
   schedulerStatus,
 } from "../desktop-client/backend.ts";
 import type { JobInfo, JobList, SchedulerStatus } from "../desktop-client/backend.ts";
-import { describeStatus, JobsPanel } from "./JobsPanel.tsx";
+import { describeRun, describeStatus, JobsPanel } from "./JobsPanel.tsx";
 
 vi.mock("../desktop-client/backend.ts", () => ({
   listJobs: vi.fn(),
   cancelJob: vi.fn(() => Promise.resolve()),
   schedulerStatus: vi.fn(),
   installScheduler: vi.fn(),
+  runJob: vi.fn(),
+  continueJob: vi.fn(),
 }));
 
 const STATUS: SchedulerStatus = {
@@ -206,5 +210,127 @@ describe("JobsPanel", () => {
     );
     render(<JobsPanel onClose={() => {}} />);
     expect((await screen.findByRole("alert")).textContent).toContain("newer agent86");
+  });
+
+  it("runs a job now only after asking, shows it running, then how it ended", async () => {
+    let finish: (outcome: { result: "ok"; message: string }) => void = () => {};
+    vi.mocked(runJob).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<JobsPanel onClose={() => {}} />);
+    const card = await screen.findByRole("listitem", { name: "Job job-0000000b" });
+    fireEvent.click(within(card).getByRole("button", { name: "run now" }));
+    const ask = within(card).getByRole("alertdialog", { name: "Run job job-0000000b now?" });
+    expect(ask.textContent).toContain("with approval ask");
+    fireEvent.click(within(ask).getByRole("button", { name: "Not now" }));
+    expect(runJob).not.toHaveBeenCalled();
+
+    fireEvent.click(within(card).getByRole("button", { name: "run now" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Run now" }));
+    expect(runJob).toHaveBeenCalledWith("job-0000000b");
+    expect(await within(card).findByText("Running now in the agent86 CLI…")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "run now" })).toBeNull();
+
+    const listed = vi.mocked(listJobs).mock.calls.length;
+    finish({ result: "ok", message: "job job-0000000b: ok (session s1)" });
+    const result = await within(card).findByLabelText("Run now");
+    expect(within(result).getByText("The run finished.")).toBeTruthy();
+    await waitFor(() => expect(vi.mocked(listJobs).mock.calls.length).toBeGreaterThan(listed));
+    expect(within(card).queryByText("Running now in the agent86 CLI…")).toBeNull();
+  });
+
+  it("says when a run found the lock busy, or was not run, with the CLI's words", async () => {
+    vi.mocked(runJob).mockResolvedValueOnce({
+      result: "busy",
+      message: "error: another scheduled run is in progress; try again when it ends",
+    });
+    render(<JobsPanel onClose={() => {}} />);
+    let card = await screen.findByRole("listitem", { name: "Job job-0000000b" });
+    fireEvent.click(within(card).getByRole("button", { name: "run now" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Run now" }));
+    let result = await within(card).findByLabelText("Run now");
+    expect(within(result).getByText(/Another scheduled run is in progress/)).toBeTruthy();
+    cleanup();
+
+    vi.mocked(runJob).mockRejectedValueOnce("The agent86 CLI was not found.");
+    render(<JobsPanel onClose={() => {}} />);
+    card = await screen.findByRole("listitem", { name: "Job job-0000000b" });
+    fireEvent.click(within(card).getByRole("button", { name: "run now" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Run now" }));
+    result = await within(card).findByLabelText("Run now");
+    expect(within(result).getByText("The job was not run.")).toBeTruthy();
+    expect(within(result).getByText("The agent86 CLI was not found.")).toBeTruthy();
+  });
+
+  it("offers Continue for a parked run, not Run now, and opens a terminal on it", async () => {
+    vi.mocked(continueJob).mockResolvedValue({
+      opened: true,
+      command: "agent86 schedule continue job-0000000a",
+      note: null,
+    });
+    render(<JobsPanel onClose={() => {}} />);
+    const card = await screen.findByRole("listitem", { name: "Job job-0000000a" });
+    expect(within(card).queryByRole("button", { name: "run now" })).toBeNull();
+    const other = screen.getByRole("listitem", { name: "Job job-0000000b" });
+    expect(within(other).queryByRole("button", { name: "Continue…" })).toBeNull();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Continue…" }));
+    expect(continueJob).toHaveBeenCalledWith("job-0000000a");
+    const result = await within(card).findByLabelText("Continue");
+    expect(within(result).getByText(/Opened a terminal/)).toBeTruthy();
+    expect(within(result).getByText("agent86 schedule continue job-0000000a")).toBeTruthy();
+  });
+
+  it("gives the command to copy when no terminal opens", async () => {
+    vi.mocked(listJobs).mockResolvedValue(
+      jobs([
+        job("job-0000000c", {
+          lastRun: {
+            status: "interrupted",
+            sessionId: "s-run",
+            startedAt: 1_797_325_200,
+            endedAt: null,
+            costUsd: null,
+            output: null,
+          },
+        }),
+      ]),
+    );
+    vi.mocked(continueJob).mockResolvedValue({
+      opened: false,
+      command: "agent86 schedule continue job-0000000c",
+      note: "No terminal was found; run the command in yours.",
+    });
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<JobsPanel onClose={() => {}} />);
+    const card = await screen.findByRole("listitem", { name: "Job job-0000000c" });
+    expect(within(card).getByRole("button", { name: "run now" })).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Continue…" }));
+    const result = await within(card).findByLabelText("Continue");
+    expect(within(result).getByText(/No terminal was found/)).toBeTruthy();
+    fireEvent.click(within(result).getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("agent86 schedule continue job-0000000c");
+    expect(await within(result).findByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("does not offer Run now while jobs are off", async () => {
+    vi.mocked(listJobs).mockResolvedValue(jobs([job("job-0000000b")], false));
+    render(<JobsPanel onClose={() => {}} />);
+    const card = await screen.findByRole("listitem", { name: "Job job-0000000b" });
+    expect(within(card).queryByRole("button", { name: "run now" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "cancel" })).toBeTruthy();
+  });
+});
+
+describe("describeRun", () => {
+  it("words each way Run now can end", () => {
+    expect(describeRun({ result: "ok", message: "" }).tone).toBe("ok");
+    expect(describeRun({ result: "parked", message: "" }).text).toContain("Continue");
+    expect(describeRun({ result: "ended", message: "" }).tone).toBe("error");
+    expect(describeRun({ result: "busy", message: "" }).tone).toBe("warn");
+    expect(describeRun({ result: "notRun", message: "" }).text).toBe("The job was not run.");
   });
 });

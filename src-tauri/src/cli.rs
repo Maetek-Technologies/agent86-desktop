@@ -64,8 +64,8 @@ impl Environment {
             .map(|(_, value)| value.as_os_str())
     }
 
-    /// Only the Unix tests build environments by hand.
-    #[cfg(all(test, unix))]
+    /// Only tests build environments by hand.
+    #[cfg(test)]
     pub fn from_pairs(pairs: &[(&str, &str)]) -> Self {
         Self(
             pairs
@@ -146,12 +146,17 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// The `agent86` that `environment`'s `PATH` would run, as a shell would find it.
 pub fn find_agent86(environment: &Environment) -> Option<PathBuf> {
-    let path = environment.var("PATH")?;
     let names: &[&str] = if cfg!(windows) {
         &["agent86.exe", "agent86.cmd"]
     } else {
         &["agent86"]
     };
+    find_on_path(environment, names)
+}
+
+/// The first executable named one of `names` in `environment`'s `PATH`'s absolute directories.
+pub fn find_on_path(environment: &Environment, names: &[&str]) -> Option<PathBuf> {
+    let path = environment.var("PATH")?;
     std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
@@ -216,6 +221,11 @@ impl SystemCli {
         }
     }
 
+    /// The environment it runs with.
+    pub fn environment(&self) -> &Environment {
+        &self.environment
+    }
+
     /// The user's CLI, if their environment can run one.
     pub fn for_user() -> (Option<Self>, Option<String>) {
         let (environment, note) = user_environment();
@@ -257,6 +267,11 @@ impl SystemCli {
 }
 
 impl Environment {
+    /// Every variable, to start a process with.
+    pub fn vars(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
+        self.0.iter().map(|(k, v)| (k.as_os_str(), v.as_os_str()))
+    }
+
     /// This environment with every `PATH` directory resolved through its symlinks.
     pub fn with_resolved_path(&self) -> Self {
         let Some(path) = self.var("PATH") else {
@@ -339,12 +354,80 @@ pub fn install_service(cli: &dyn Cli) -> InstallOutcome {
 /// Cancel job `id` through `cli` (`agent86 schedule cancel`), so the CLI's run log and trace
 /// record it.
 pub fn cancel_job(cli: &dyn Cli, id: &str) -> Result<(), String> {
-    let output = cli.run(&["schedule", "cancel", id], QUICK)?;
+    let output = cli.run(&["schedule", "cancel", "--", id], QUICK)?;
     if output.success {
         Ok(())
     } else {
         Err(failure_text(&output))
     }
+}
+
+/// How long Run now may take. A run is a whole turn under the CLI's own limits; this only stops
+/// one that never ends (the CLI then records it as interrupted, and Continue picks it up).
+const RUN: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How a Run now ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RunNowResult {
+    /// The run finished `ok`.
+    Ok,
+    /// The run parked at a side effect, waiting for the user's approval.
+    Parked,
+    /// The run ended `failed`, `stopped`, or otherwise not `ok`; the job's last run says how.
+    Ended,
+    /// Another scheduled run holds the run lock; nothing ran.
+    Busy,
+    /// The CLI refused (the job's last run is running or parked, there is no such job, jobs are
+    /// off) or could not be run; nothing ran.
+    NotRun,
+}
+
+/// What Run now did, with what the CLI said about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RunNowOutcome {
+    pub result: RunNowResult,
+    pub message: String,
+}
+
+/// Run job `id` once, now, through `cli` (`agent86 schedule run`), and wait for it to end. The
+/// CLI takes the run lock and records the run as the job's last run, exactly as a timer run;
+/// its input is not a terminal, so under `ask` it parks at its first side effect, as a timer
+/// run does. The CLI sends its own notifications.
+pub fn run_job(cli: &dyn Cli, id: &str) -> RunNowOutcome {
+    let output = match cli.run(&["schedule", "run", "--", id], RUN) {
+        Ok(output) => output,
+        Err(why) => {
+            return RunNowOutcome {
+                result: RunNowResult::NotRun,
+                message: format!("agent86 schedule run failed: {why}"),
+            }
+        }
+    };
+    // agent86 1.5.0's `print_job_run`: `job <id>: ok (session …)` on success, else
+    // `job <id>: <status> (session …)`; refusals are `StoreError`s, printed before any run.
+    let said = output.stderr.trim();
+    let ran = format!("job {id}: ");
+    let result = if output.success {
+        RunNowResult::Ok
+    } else if said.contains("another scheduled run is in progress") {
+        RunNowResult::Busy
+    } else if said.contains(&format!("{ran}parked (session ")) {
+        RunNowResult::Parked
+    } else if said.contains(&ran) && said.contains("(session ") {
+        RunNowResult::Ended
+    } else {
+        RunNowResult::NotRun
+    };
+    let message = if said.is_empty() && !output.success {
+        failure_text(&output)
+    } else {
+        said.to_owned()
+    };
+    RunNowOutcome { result, message }
 }
 
 impl Cli for SystemCli {
@@ -354,10 +437,7 @@ impl Cli for SystemCli {
 
     fn run(&self, args: &[&str], timeout: Duration) -> Result<CliOutput, String> {
         let mut command = Command::new(&self.binary);
-        command
-            .args(args)
-            .env_clear()
-            .envs(self.environment.0.iter().map(|(k, v)| (k, v)));
+        command.args(args).env_clear().envs(self.environment.vars());
         run_with_timeout(command, timeout)
     }
 }
@@ -959,5 +1039,87 @@ exec env -i PATH=/login/bin:/usr/bin:/bin FROM_PROFILE=yes /bin/sh -c "$4""#,
         );
         // Everything else is as it was.
         assert_eq!(install.environment.var("HOME"), Some(OsStr::new("/home/u")));
+    }
+
+    // What agent86 1.5.0's `schedule run` prints (`print_job_run` and `StoreError` in its
+    // src/main.rs and schedule.rs), and how Run now reads it.
+
+    fn run_now(success: bool, stdout: &str, stderr: &str) -> (RunNowOutcome, Vec<String>) {
+        let cli = FakeCli::new(vec![(
+            "schedule run -- job-1",
+            said(success, stdout, stderr),
+        )]);
+        let outcome = run_job(&cli, "job-1");
+        let asked = cli.asked.lock().unwrap().clone();
+        (outcome, asked)
+    }
+
+    #[test]
+    fn run_now_passes_the_id_after_a_double_dash() {
+        let (_, asked) = run_now(true, "done\n", "job job-1: ok (session s1)\n");
+        assert_eq!(asked, ["schedule run -- job-1"]);
+    }
+
+    #[test]
+    fn run_now_reads_each_way_a_run_ends() {
+        let cases = [
+            (true, "job job-1: ok (session s1)", RunNowResult::Ok),
+            (
+                false,
+                "job job-1: parked (session s1), waiting for your approval:\nAllow write_file?\n\
+                 `agent86 schedule continue job-1` at a terminal answers it",
+                RunNowResult::Parked,
+            ),
+            (
+                false,
+                "error: job job-1: failed (session s1): the model said no",
+                RunNowResult::Ended,
+            ),
+            (
+                false,
+                "error: job job-1: stopped (session s1): turn limit",
+                RunNowResult::Ended,
+            ),
+        ];
+        for (success, stderr, expected) in cases {
+            let (outcome, _) = run_now(success, "", stderr);
+            assert_eq!(outcome.result, expected, "{stderr}");
+            assert_eq!(outcome.message, stderr);
+        }
+    }
+
+    #[test]
+    fn run_now_reports_a_busy_run_lock_and_refusals_as_not_run() {
+        let (busy, _) = run_now(
+            false,
+            "",
+            "error: another scheduled run is in progress; try again when it ends\n",
+        );
+        assert_eq!(busy.result, RunNowResult::Busy);
+        for refusal in [
+            "error: job 'job-1' has a run waiting for you; continue it before starting another",
+            "error: job 'job-1' is already running",
+            "error: no scheduled job 'job-1'",
+            "error: scheduled jobs are off ([schedule] enabled = false)",
+        ] {
+            let (outcome, _) = run_now(false, "", refusal);
+            assert_eq!(outcome.result, RunNowResult::NotRun, "{refusal}");
+            assert_eq!(outcome.message, refusal);
+        }
+    }
+
+    #[test]
+    fn run_now_that_cannot_start_or_says_nothing_is_not_run() {
+        let cli = FakeCli::new(vec![("schedule run -- job-1", Err("no such file".into()))]);
+        let outcome = run_job(&cli, "job-1");
+        assert_eq!(outcome.result, RunNowResult::NotRun);
+        assert!(
+            outcome.message.contains("no such file"),
+            "{}",
+            outcome.message
+        );
+        let (silent, _) = run_now(false, "", "");
+        assert_eq!(silent.result, RunNowResult::NotRun);
+        assert!(!silent.message.is_empty());
     }
 }
