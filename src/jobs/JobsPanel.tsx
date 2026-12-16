@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   cancelJob,
+  continueJob,
   installScheduler,
   listJobs,
+  runJob,
   schedulerStatus,
 } from "../desktop-client/backend.ts";
 import type {
+  ContinueOutcome,
   InstallOutcome,
   JobInfo,
   JobList,
+  RunNowOutcome,
   RunState,
   SchedulerStatus,
 } from "../desktop-client/backend.ts";
@@ -34,6 +38,43 @@ const RUN_TONE: Record<RunState, string> = {
   expired: "bg-error/15 text-error",
   missed: "bg-error/15 text-error",
 };
+
+/** The last runs `agent86 schedule continue` takes up. */
+const CONTINUABLE: ReadonlySet<RunState> = new Set([
+  "parked",
+  "interrupted",
+  "stopped",
+  "failed",
+  "expired",
+]);
+
+/** The last runs that stop a job from starting another (agent86's `RunStatus::holds_job`). */
+const HOLDS: ReadonlySet<RunState> = new Set(["running", "parked"]);
+
+/** What Run now's outcome means, in words. */
+export function describeRun(outcome: RunNowOutcome): {
+  text: string;
+  tone: "ok" | "warn" | "error";
+} {
+  switch (outcome.result) {
+    case "ok":
+      return { text: "The run finished.", tone: "ok" };
+    case "parked":
+      return {
+        text: "The run is waiting for your approval: Continue answers it at a terminal.",
+        tone: "warn",
+      };
+    case "ended":
+      return { text: "The run ended without finishing.", tone: "error" };
+    case "busy":
+      return {
+        text: "Another scheduled run is in progress, so this one did not start; try again when it ends.",
+        tone: "warn",
+      };
+    default:
+      return { text: "The job was not run.", tone: "error" };
+  }
+}
 
 /** Whether jobs will fire, in words, and whether Install (or Repair) would help. */
 export function describeStatus(status: SchedulerStatus): {
@@ -96,14 +137,20 @@ export function describeStatus(status: SchedulerStatus): {
  * The agent86 CLI's scheduled jobs (agent86 1.5.0). The app does not run them: the CLI's per-user
  * OS timer does, under the CLI's configuration. The panel says whether that timer will fire,
  * offers to install or repair it, lists every job with the model a run will use and its last run
- * (a parked run's question included), and cancels a job after asking.
+ * (a parked run's question included), runs a job now or cancels it after asking, and continues
+ * a job's last run by opening the user's terminal on `agent86 schedule continue`.
  */
 export function JobsPanel({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<JobList | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [status, setStatus] = useState<SchedulerStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; action: "cancel" | "run" } | null>(
+    null,
+  );
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  const [ran, setRan] = useState<Record<string, RunNowOutcome>>({});
+  const [continued, setContinued] = useState<Record<string, ContinueOutcome>>({});
   const [installAsked, setInstallAsked] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [installed, setInstalled] = useState<InstallOutcome | null>(null);
@@ -146,9 +193,49 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   const refresh = () => {
     setConfirming(null);
     setError(null);
+    setRan({});
+    setContinued({});
     loadJobs();
     recheck();
   };
+
+  /** Run `job` now and wait for the run to end; the list shows it running meanwhile. */
+  async function runNow(job: JobInfo) {
+    setConfirming(null);
+    setRunning((current) => new Set(current).add(job.id));
+    setRan(({ [job.id]: _, ...rest }) => rest);
+    setContinued(({ [job.id]: _, ...rest }) => rest);
+    // The CLI records the run as running once it starts; show that while it goes on.
+    const shown = setTimeout(loadJobs, 1500);
+    let outcome: RunNowOutcome;
+    try {
+      outcome = await runJob(job.id);
+    } catch (e) {
+      outcome = { result: "notRun", message: String(e) };
+    }
+    clearTimeout(shown);
+    setRan((current) => ({ ...current, [job.id]: outcome }));
+    setRunning((current) => {
+      const next = new Set(current);
+      next.delete(job.id);
+      return next;
+    });
+    loadJobs();
+  }
+
+  async function continueAtTerminal(job: JobInfo) {
+    let outcome: ContinueOutcome;
+    try {
+      outcome = await continueJob(job.id);
+    } catch (e) {
+      outcome = {
+        opened: false,
+        command: `agent86 schedule continue ${job.id}`,
+        note: String(e),
+      };
+    }
+    setContinued((current) => ({ ...current, [job.id]: outcome }));
+  }
 
   async function cancel(job: JobInfo) {
     setConfirming(null);
@@ -319,11 +406,17 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
               <JobCard
                 key={job.id}
                 job={job}
-                confirming={confirming === job.id}
+                confirming={confirming?.id === job.id ? confirming.action : null}
                 working={working}
-                onAsk={() => setConfirming(job.id)}
+                canRun={list.enabled && status?.cliSupportsJobs !== false}
+                running={running.has(job.id)}
+                ran={ran[job.id] ?? null}
+                continued={continued[job.id] ?? null}
+                onAsk={(action) => setConfirming({ id: job.id, action })}
                 onKeep={() => setConfirming(null)}
                 onCancel={() => void cancel(job)}
+                onRun={() => void runNow(job)}
+                onContinue={() => void continueAtTerminal(job)}
               />
             ))}
           </ul>
@@ -344,22 +437,57 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
+function CopyCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard?.writeText(command).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      className="rounded px-1.5 text-muted hover:text-text"
+    >
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+const RAN_TONE = { ok: "text-ok", warn: "text-warn", error: "text-error" } as const;
+
 function JobCard({
   job,
   confirming,
   working,
+  canRun,
+  running,
+  ran,
+  continued,
   onAsk,
   onKeep,
   onCancel,
+  onRun,
+  onContinue,
 }: {
   job: JobInfo;
-  confirming: boolean;
+  confirming: "cancel" | "run" | null;
   working: boolean;
-  onAsk: () => void;
+  canRun: boolean;
+  running: boolean;
+  ran: RunNowOutcome | null;
+  continued: ContinueOutcome | null;
+  onAsk: (action: "cancel" | "run") => void;
   onKeep: () => void;
   onCancel: () => void;
+  onRun: () => void;
+  onContinue: () => void;
 }) {
   const run = job.lastRun;
+  const held = run !== null && HOLDS.has(run.status);
+  const canContinue = run !== null && CONTINUABLE.has(run.status) && !running;
+  const described = ran ? describeRun(ran) : null;
   const next = !job.enabled
     ? "disabled"
     : job.nextFire === null
@@ -425,8 +553,59 @@ function JobCard({
           Not run yet. <span className="font-mono">#{job.id}</span>
         </div>
       )}
-      <div className="flex justify-end text-xs">
-        {confirming ? (
+      {running && (
+        <p role="status" className="text-xs text-accent">
+          Running now in the agent86 CLI…
+        </p>
+      )}
+      {ran && described && (
+        <div aria-label="Run now" className="space-y-1 text-xs">
+          <p className={RAN_TONE[described.tone]}>{described.text}</p>
+          {ran.result !== "ok" && ran.result !== "parked" && ran.message && (
+            <pre className="max-h-32 overflow-auto rounded bg-panel p-1.5 whitespace-pre-wrap text-muted">
+              {ran.message}
+            </pre>
+          )}
+        </div>
+      )}
+      {continued && (
+        <div aria-label="Continue" className="space-y-1 text-xs">
+          <p className={continued.opened ? "text-muted" : "text-warn"}>
+            {continued.opened
+              ? "Opened a terminal on the command below; refresh when it is done."
+              : (continued.note ?? "No terminal was opened.")}
+          </p>
+          <div className="flex items-center gap-1">
+            <code className="font-mono break-all">{continued.command}</code>
+            <CopyCommand command={continued.command} />
+          </div>
+        </div>
+      )}
+      <div className="flex justify-end gap-1 text-xs">
+        {confirming === "run" ? (
+          <span
+            role="alertdialog"
+            aria-label={`Run job ${job.id} now?`}
+            className="flex flex-wrap items-center gap-1"
+          >
+            Run this job now? It runs in the agent86 CLI as its schedule would, with approval{" "}
+            {job.approval}.
+            <button
+              type="button"
+              onClick={onKeep}
+              className="rounded border border-border px-1.5 text-text hover:border-accent"
+            >
+              Not now
+            </button>
+            <button
+              type="button"
+              onClick={onRun}
+              className="rounded border border-accent px-1.5 text-accent hover:bg-panel"
+            >
+              Run now
+            </button>
+          </span>
+        ) : confirming === "cancel" ? (
           <span
             role="alertdialog"
             aria-label={`Cancel job ${job.id}?`}
@@ -449,14 +628,36 @@ function JobCard({
             </button>
           </span>
         ) : (
-          <button
-            type="button"
-            disabled={working}
-            onClick={onAsk}
-            className="rounded px-1.5 text-muted hover:text-error disabled:opacity-50"
-          >
-            cancel
-          </button>
+          <>
+            {canContinue && (
+              <button
+                type="button"
+                onClick={onContinue}
+                title="Opens your terminal on agent86 schedule continue"
+                className="rounded border border-warn px-1.5 text-warn hover:bg-warn/10"
+              >
+                Continue…
+              </button>
+            )}
+            {canRun && !held && !running && (
+              <button
+                type="button"
+                disabled={working}
+                onClick={() => onAsk("run")}
+                className="rounded px-1.5 text-muted hover:text-accent disabled:opacity-50"
+              >
+                run now
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={working}
+              onClick={() => onAsk("cancel")}
+              className="rounded px-1.5 text-muted hover:text-error disabled:opacity-50"
+            >
+              cancel
+            </button>
+          </>
         )}
       </div>
     </li>

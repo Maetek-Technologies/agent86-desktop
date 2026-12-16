@@ -9,6 +9,7 @@ import type {
   AppLogView,
   Approval,
   AppInfo,
+  ContinueOutcome,
   DesktopEvent,
   ImportPreview,
   InstallOutcome,
@@ -23,6 +24,7 @@ import type {
   ProjectContent,
   ProviderSettings,
   ReloadedThread,
+  RunNowOutcome,
   SchedulerStatus,
   SecretList,
   TrustedProject,
@@ -38,6 +40,7 @@ import type {
 
 export type {
   AppInfo,
+  ContinueOutcome,
   ImportPreview,
   InstallOutcome,
   JobInfo,
@@ -49,6 +52,8 @@ export type {
   MemoryPage,
   ProjectContent,
   ReloadedThread,
+  RunNowOutcome,
+  RunNowResult,
   RunState,
   SchedulerStatus,
   SecretList,
@@ -300,6 +305,22 @@ export function listJobs(): Promise<JobList> {
 /** Remove a scheduled job (ask the user first). A run already under way finishes. */
 export function cancelJob(id: string): Promise<void> {
   return invoke("cancel_job", { id });
+}
+
+/**
+ * Run a scheduled job once, now, through the agent86 CLI (`agent86 schedule run`). Resolves when
+ * the run ends, which can take minutes; the CLI records it as the job's last run.
+ */
+export function runJob(id: string): Promise<RunNowOutcome> {
+  return invoke<RunNowOutcome>("run_job", { id });
+}
+
+/**
+ * Open the user's terminal on `agent86 schedule continue <id>`, where a parked run's question is
+ * asked. Says whether a terminal opened, and gives the command to run by hand.
+ */
+export function continueJob(id: string): Promise<ContinueOutcome> {
+  return invoke<ContinueOutcome>("continue_job", { id });
 }
 
 /**
