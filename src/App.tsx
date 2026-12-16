@@ -15,10 +15,13 @@ import {
   closeThread,
   findFiles,
   getSettings,
+  jobsSince,
   listSessions,
+  markJobsSeen,
   modelInfo,
   notify,
   onActivateTab,
+  onOpenJobs,
   openThread,
   pickWorkspace,
   prompt,
@@ -38,6 +41,7 @@ import type {
   Answer,
   Approval,
   DesktopEvent,
+  JobsSince,
   SessionSummary,
   UiAction,
   UpdateInfo,
@@ -75,6 +79,8 @@ export function App() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [showMemory, setShowMemory] = useState(false);
   const [showJobs, setShowJobs] = useState(false);
+  // What the scheduled jobs did since the user last looked, for the Jobs badge.
+  const [jobsNews, setJobsNews] = useState<JobsSince | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   // The sessions panel: shown or hidden (‹ › beside the tabs, or Mod+B) and its width.
   const [sidebar, setSidebar] = useState(loadSidebar);
@@ -165,6 +171,40 @@ export function App() {
       stop?.();
     };
   }, [dispatch]);
+
+  // The jobs' news: read now, and again whenever the window comes forward. The CLI's store is
+  // read in Rust, which also brings the tray's jobs line up to date.
+  useEffect(() => {
+    const read = () => jobsSince().then(setJobsNews, () => {});
+    void read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, []);
+
+  // The tray's jobs line opens the jobs panel (Rust brings the window forward).
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    onOpenJobs(() => {
+      setShowMemory(false);
+      setShowJobs(true);
+    }).then(
+      (unlisten) => (gone ? unlisten() : (stop = unlisten)),
+      () => {},
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
+
+  // Opening or closing the jobs panel is looking at the jobs: what is seen moves up to now.
+  const jobsWasOpen = useRef(false);
+  useEffect(() => {
+    if (showJobs === jobsWasOpen.current) return;
+    jobsWasOpen.current = showJobs;
+    markJobsSeen().then(setJobsNews, () => {});
+  }, [showJobs]);
 
   /** Settings were saved (or set up): new threads use them. */
   const settingsSaved = useCallback(
@@ -425,6 +465,7 @@ export function App() {
             setShowJobs((open) => !open);
           }}
           jobsOpen={showJobs}
+          jobsBadge={jobsNews?.jobs ?? 0}
           update={update}
           onUpdate={() => openSettings("About")}
           onLogs={() => setShowLogs((open) => !open)}

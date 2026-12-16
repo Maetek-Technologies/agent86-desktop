@@ -15,6 +15,7 @@ import type {
   InstallOutcome,
   JobList,
   JobRun,
+  JobsSince,
   KeyStatus,
   MemoryEntry,
   MemoryKind,
@@ -47,6 +48,7 @@ export type {
   JobInfo,
   JobList,
   JobRun,
+  JobsSince,
   KeyStatus,
   ModelInfo,
   OpenedThread,
@@ -190,6 +192,24 @@ export function notify(title: string, body: string, tab: string | null): Promise
 /** Call `handler` with a tab's key when a notification about that tab is clicked. */
 export function onActivateTab(handler: (tab: string) => void): Promise<() => void> {
   return listen<string>("activate-tab", (event) => handler(event.payload));
+}
+
+/** Listen for the tray's jobs line being clicked: open the jobs panel. Resolves to unlisten. */
+export function onOpenJobs(handler: () => void): Promise<() => void> {
+  return listen("open-jobs", () => handler());
+}
+
+/**
+ * What the scheduled jobs did since the user last looked (new jobs, runs ended, runs waiting for
+ * approval). Reads the CLI's job store; the tray's jobs line is brought up to date too.
+ */
+export function jobsSince(): Promise<JobsSince> {
+  return invoke<JobsSince>("jobs_since");
+}
+
+/** The user is looking at the jobs now (the panel opened or closed). Returns what is left. */
+export function markJobsSeen(): Promise<JobsSince> {
+  return invoke<JobsSince>("mark_jobs_seen");
 }
 
 /**

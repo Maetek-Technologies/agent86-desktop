@@ -23,6 +23,7 @@ export type { InstallOutcome } from "./generated/InstallOutcome";
 export type { JobInfo } from "./generated/JobInfo";
 export type { JobList } from "./generated/JobList";
 export type { JobRun } from "./generated/JobRun";
+export type { JobsSince } from "./generated/JobsSince";
 export type { KeyState } from "./generated/KeyState";
 export type { KeyStatus } from "./generated/KeyStatus";
 export type { KeyUse } from "./generated/KeyUse";
