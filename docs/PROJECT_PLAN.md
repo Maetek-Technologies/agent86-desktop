@@ -4,7 +4,7 @@ A native desktop app for agent86: a **Tauri 2** shell whose **React** front end 
 [agent86-web](../../agent86-web) (`packages/web`), and whose **Rust** back end embeds the agent
 in-process through [`agent86-core`](https://crates.io/crates/agent86-core) (`agent86_core::sdk`, v1.5.0).
 
-Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.5.0 (scheduled jobs, agent86-core and agent86-ui 1.5.0, §7a), released 2026-12-16; next, the reordered queue in §7a.
+Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (arm64 and x64), and Linux on GitHub Releases, with in-app updates. Not yet code-signed. Latest published: v1.5.0 (scheduled jobs, agent86-core and agent86-ui 1.5.0, §7a), released 2026-12-16; next, the reordered queue in §7a, assigned to builds in §7b.
 
 ---
 
@@ -516,6 +516,46 @@ items) and §8; each is a release of its own unless small enough to ride along.
 | 6 | **Upstream asks**: promote `Memory::store`, `build_embedder`, the keyring, and the catalogue out of `unstable.rs` into `sdk`; fix `/agent` (`Turn::specialist`) ignoring `isolation: worktree`. For scheduled jobs (1.5.0), filed 2026-12-15: agent86#227, continuing a job's run from an embedding, which would replace the terminal hand-off and the read-only rule (steps 4–5); #228, `AgentBuilder::schedule`, which would let threads create jobs; #229, `schedule status --json`, which would replace the text parsing (step 2); #230, `install-service --path`, which would replace the login-shell wrapper (step 3); #231, the job store in `sdk`, which would replace `unstable::schedule` (step 1) | Lets the `=` pin on agent86-core relax (§9); depends on agent86's schedule |
 | 7 | **Context sizing setting** (asked for 2026-12-13; built for 1.4.0, on agent86-core and agent86-ui 1.4.1): a **Size context to the window** switch in Settings (the limits section), stored as `limits.contextSizing`. The switch is the setting itself: checked means sizing on, the default (today's behaviour). It is imported from `[limits] context_sizing` by `cli_import.rs` and passed to the builder in `agent_factory.rs` through `AgentBuilder::context_sizing`. A change applies to new threads, as the other limits do. Its help text says what it trades: on, each tool result is cut to a share of the budget and, once a request passes half the budget, older results go to the model as short stubs (the conversation keeps them whole); off, results go whole until compaction, which recalls more of what earlier turns read on a large window at the cost of more input tokens per request. Tests: settings default and a file without the field, the import, the factory passing the flag (a scripted turn past half the budget), the form | Needs agent86-core 1.4.1, which adds `AgentBuilder::context_sizing`; before it the builder always sized. A 2026-12-13 needle test on a 500k local window recalled 1 of 3 facts across turns with sizing on, 3 of 3 with it off, and the CLI's setting cannot reach the app |
 | 8 | **Shared UI package with agent86-web** (D1) | Only if drift starts to cost; the Markdown viewer is a candidate to share |
+| 9 | **Coding-agent features** ([docs/CODING_AGENT_GAPS.md](CODING_AGENT_GAPS.md), written 2026-12-19): git integration (repo awareness, a whole-turn review view with hunk-level accept, commit from the app, apply a kept worktree), checkpointing and undo, the test/lint/build loop (a problems panel, checks after a turn, per-project tasks), turn continuation (`Agent::continue_turn`, in agent86-core since 1.3.0), code navigation, and coding UX polish. The gaps document also records where each item lives: checkpointing, conversation rewind, post-turn checks, and git context in core (upstream asks, joining item 6); the review view, problems panel, tasks, and all UI in desktop; turn continuation needs no new core API. Suggested order there: git first (desktop-only), then checkpointing (core, parallel), then the test loop | The app can do coding work today (`Builtins::All`) but has no git awareness and no edit-loop features; the gaps document expands each item and what it builds on |
+| 10 | **Plan-on-frontier, code-on-local** (a two-model workflow, asked for 2026-12-19; documented in [docs/TWO_MODEL_WORKFLOW.md](TWO_MODEL_WORKFLOW.md)). The easiest way: a **planning specialist** — `~/.agent86/agents/planner.md` with `model: openrouter:anthropic/claude-opus-5.5` and instructions to produce a plan and stop — over a thread whose default model is the local one (`ollama:qwen4-35b-a3b`). The developer runs `/agent planner <task>` (or the agent delegates), Opus plans, the plan lands in the conversation, and the local model executes it in the same thread; switching is just which thread you open or what you type. The specialist's `model:` line is already parsed (the jobs code reads it, `jobs.rs`), and a specialist file in `~/.agent86/agents` overrides a built-in of the same name. Three things to build, all small: (0) **required first**: register the models specialists name in `thread_plan` (`agent_factory.rs`), which today registers only the default and triage models, so a planner pinned to any other model falls back to the thread's local model with a notice (checked 2026-12-19); (a) a **first-run/setup nudge** — when a frontier provider and a local provider are both set up but the default is one of them, offer the planner-specialist pattern in Settings or on new threads, writing the file with the user's own model refs; (b) a **per-phase model switch** in the thread header — a "Plan model" choice beside the existing `ModelPicker` that rebuilds the thread on the frontier model for one planning turn, then back (the rebuild machinery is `set_thread_model` with `.with_conversation(...)`; the gap is only the two-button UX and remembering the pair). Triage (`AgentBuilder::triage`) is the automatic alternative but routes each turn by length and keywords, not by phase, so it is not the hard split this asks for | Most pieces exist (specialist `model:` lines, `set_thread_model`, triage); what is missing is registering specialists' models, the packaged workflow, and the per-phase switch |
+
+---
+
+## 7b. Build assignments
+
+The queue in §7a is ordered but unassigned. This section assigns every open item to a build —
+a release with a version number — following the project's one-feature-per-release pattern
+(1.2.0 viewer, 1.4.0 context sizing, 1.5.0 jobs). Items that wait on something outside the repo
+are marked **blocked**, with what unblocks them. The order within a build is the order of the
+§7a queue unless noted.
+
+| Build | Theme | Items (from §7a) | Notes |
+| --- | --- | --- | --- |
+| **1.6.0** | Turn continuation | Item 9's turn-continuation piece: offer **Continue** on a failed, cancelled, or stalled turn (`Agent::continue_turn`, in the SDK since agent86-core 1.3.0) | The cheapest item on the list; no new core API. It must go through `ThreadManager`'s guard, which covers only `prompt` and `ui_action` today, so a job's unfinished run stays read-only (§7a step 5, agent86#227). Rides alone or with 1.6.1's nudge if the nudge lands first |
+| **1.6.1** | Two-model workflow | Item 10(0): register the models specialists name, without which the planner runs on the local model. Then item 10(a): the setup nudge — offer the planner-specialist pattern when a frontier and a local provider are both set up, writing `~/.agent86/agents/planner.md` with the user's model refs | Desktop-only. 10(0) makes the workflow (docs/TWO_MODEL_WORKFLOW.md) work in the app; 10(a) packages it. Item 10(b), the per-phase switch, can ride along if small, else goes to 1.7.0 |
+| **1.7.0** | Git: review and apply | Item 9's git integration, desktop half: repo/branch display in the thread header, the whole-turn review view (aggregate diff, hunk-level accept/reject), and apply-a-kept-worktree | The largest user-visible gap. Desktop-only; no upstream dependency. The commit button and PR hand-off follow in 1.7.1 if the review view lands well |
+| **1.8.0** | Checkpointing (desktop half) | Item 9's checkpointing: snapshot the files a turn touched, restore behind the approval gate, "revert this turn" on tool cards | **Blocked on core**: workspace snapshots must be jail-aware, so `agent86-core` needs a checkpoint/restore API first (file the upstream ask, joining item 6). The desktop UI can be designed while waiting |
+| **1.8.1** | The test/lint loop | Item 9's loop, desktop half: the problems panel (parse compiler/test/linter output into structured entries, click to open at the line) and per-project task buttons (from `package.json` scripts) | Desktop-only. An "auto-run after turn" setting for one command can ship here too, on `AgentBuilder::verify`, which the app does not set yet; several named checks are an upstream ask |
+| **1.9.0** | Code navigation and UX polish | Item 9's navigation (file tree, symbol peek via ripgrep + tree-sitter) and UX polish (per-turn file-changes summary, side-by-side diffs, collapsible command output, plan-mode checklist) | Incremental; each piece stands alone and can slip to 1.9.1 without breaking the build |
+| **Backlog** | Waiting on others, or alongside | Item 1 (end-to-end tests — not blocked; lands before 1.7.0, see the sequencing rules); item 2 (release verification on Linux); item 3 (code signing — **blocked** on certificates); item 4 (math/Mermaid — **blocked** on the CSP decision); item 5 (remote media — **blocked** on agent86's `[ui] agent86ui_remote_media`); item 6 (upstream asks, now including the checkpointing and post-turn-checks APIs from builds 1.8.0/1.8.1); item 8 (shared UI package — only if drift costs) | The upstream asks (item 6) are filed as agent86 issues, the same way #227–#231 were; 1.8.0 and 1.8.1's core halves join that list |
+
+**Deliberately not assigned:** file editing in the app (CODING_AGENT_GAPS.md item 2). It
+reopens the §1 non-goal ("it is not an IDE") and interacts with approvals, the read-only rules,
+and the jail; it gets its own decision, not a build slot, until the git review view (1.7.0)
+shows how much editing the app actually needs.
+
+**Upstream dependencies.** The core-side pieces these builds need are written up as asks in the
+agent86 repository's `docs/DESKTOP_ASKS.md` (proposed 2026-12-19): workspace snapshots and
+rewind (checkpointing tier 3, its backlog item 4), post-turn checks (an extension of `[verify]`,
+or hooks' `stop` event), and git context in the system prompt. Build 1.8.0 waits on
+the first; 1.8.1 needs upstream only for more than one check; 1.6.x and 1.7.0 need nothing.
+
+**Sequencing rules.** (1) A build ships when its items' "done when" bars are met, not when the
+calendar says so. (2) Builds with a **blocked** item do not
+start; design work may. (3) End-to-end tests (item 1) land before 1.7.0 at the latest, since the
+review view is the first build with enough UI surface to make regressions expensive. (4) Each
+build gets its own `docs/releases/vX.Y.Z.md` and a USER_GUIDE section, as every release since
+1.2.0 has.
 
 ## 8. Testing
 
