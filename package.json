@@ -20,7 +20,8 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "badges": "node scripts/update-badges.mjs"
+    "badges": "node scripts/update-badges.mjs",
+    "check:plan": "node scripts/check-plan-status.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.5",
