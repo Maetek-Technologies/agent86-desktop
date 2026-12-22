@@ -29,6 +29,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
+      # The status table in docs/PROJECT_PLAN.md covers every phase and release.
+      - run: pnpm check:plan
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm audit --prod

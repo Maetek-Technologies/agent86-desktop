@@ -8,6 +8,64 @@ Status: v1.0.0 released 2026-11-20 (M0-M8 done): installers for Windows, macOS (
 
 ---
 
+## Status at a glance
+
+As of 2026-12-22. **Done**: built, in a published release. **Releasing**: version set, not published
+yet. **In progress**: being built. **Next**: the first build in the queue, not started. **Planned**: assigned to a build, not started. **Blocked**: waits on something outside
+this repo or on a decision. **Backlog**: not assigned to a build, not started unless noted.
+**Undecided**: may not be built.
+
+| Phase | What | Status | Released, or waiting on |
+| ----- | ---- | ------ | ----------------------- |
+| **Milestones to 1.0.0** ([§7](#7-milestones)) | | | |
+| M0 | Scaffold | Done | 1.0.0, 2026-11-20 |
+| M1 | One turn end to end | Done | 1.0.0, 2026-11-20 |
+| M2 | Approvals and questions | Done | 1.0.0, 2026-11-20 |
+| M3 | UI port | Done | 1.0.0, 2026-11-20 |
+| M4 | Threads and sessions | Done | 1.0.0, 2026-11-20 |
+| M5 | Settings and onboarding | Done | 1.0.0, 2026-11-20 |
+| M6 | Memory, secrets, trust, skills | Done | 1.0.0, 2026-11-20 |
+| M7 | Desktop polish | Done | 1.0.0, 2026-11-20; notification clicks on Windows not verified by hand |
+| M8 | Ship | Done | 1.0.0, 2026-11-20; installers not code-signed, Linux install not verified by hand |
+| **Releases since** ([§7](#7-milestones), [§7a](#7a-next-releases)) | | | |
+| 1.0.1 | Logs | Done | 2026-11-20 |
+| 1.0.2 | Context windows and renaming | Done | 2026-11-20 |
+| 1.0.3 | Never elevated; collapsible sessions panel | Done | 2026-11-20 |
+| 1.1.0 | agent86UI | Done | 2026-11-23 |
+| 1.1.1 | A surface locks once sent | Done | 2026-11-23 |
+| 1.1.2 | Questions from the agent (`ask_user`) | Done | 2026-11-23 |
+| 1.1.3 | Fix: links in replies open again | Done | 2026-11-24 |
+| 1.2.0 | Markdown viewer | Done | 2026-11-25 |
+| 1.2.1 | Documents from chat links, and refresh | Done | 2026-11-25 |
+| 1.2.2 | agent86-core 1.2.3 | Done | 2026-11-26 |
+| 1.3.0 | agent86-core and agent86-ui 1.4.0 | Done | 2026-12-04 |
+| 1.4.0 | Context sizing setting | Done | 2026-12-14 |
+| 1.5.0 | Scheduled jobs | Done | 2026-12-16 (latest) |
+| **Assigned builds** ([§7b](#7b-build-assignments)) | | | |
+| 1.6.0 | Turn continuation | Next | Nothing |
+| 1.6.1 | Two-model workflow | Planned | Nothing |
+| 1.7.0 | Git: review and apply | Planned | End-to-end tests, which land first |
+| 1.8.0 | Checkpointing (desktop half) | Blocked | A checkpoint/restore API in agent86-core |
+| 1.8.1 | The test/lint loop | Planned | Nothing (more than one check after a turn needs agent86-core) |
+| 1.9.0 | Code navigation and UX polish | Planned | Nothing |
+| **Not assigned to a build** ([§7a](#7a-next-releases) queue, [§7b](#7b-build-assignments)) | | | |
+| Item 1 | End-to-end tests | Backlog | Nothing; due before 1.7.0 |
+| Item 2 | Release verification: Linux install and update, Windows notification clicks | Backlog | Nothing |
+| Item 3 | Code signing | Blocked | Certificates |
+| Item 4 | Math and Mermaid in the viewer | Blocked | The CSP decision |
+| Item 5 | agent86UI remote media setting | Blocked | `[ui] agent86ui_remote_media` in an agent86-core release we pin |
+| Item 6 | Upstream asks | Backlog | agent86's schedule; the job asks are filed (agent86#227–#231) |
+| Item 8 | Shared UI package with agent86-web | Backlog | Only if drift starts to cost |
+| Jobs | Continue a job's run inside the app; create jobs from threads | Blocked | agent86#227, agent86#228 |
+| Editing | File editing in the app | Undecided | Its own decision, after 1.7.0 |
+
+Queue items 7, 9, and 10 are not listed on their own: 7 shipped as 1.4.0, 9 is split across
+1.6.0 and 1.7.0–1.9.0, and 10 is 1.6.1 (its per-phase model switch may move to 1.7.0). This table
+is updated with every change that alters a row (the rules are in [CLAUDE.md](../CLAUDE.md));
+`pnpm check:plan` checks it in CI.
+
+---
+
 ## 1. Goals and non-goals
 
 **Goals**
